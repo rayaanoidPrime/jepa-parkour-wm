@@ -30,7 +30,7 @@ def step(st):
     gnd_b = field.height(q[:, 0], q[:, 1])
     w, x, y, z = q[:, 3], q[:, 4], q[:, 5], q[:, 6]
     upv = 1 - 2 * (x * x + y * y)
-    slit = gnd_f < gnd_b - 0.08                                  # foot over ground clearly below the base's stone
+    slit = gnd_f < gnd_b[:, None] - 0.08                                  # foot over ground clearly below the base's stone
     return n, upv, q[:, 2] - gnd_b, jnp.linalg.norm(n.data.qvel[:, :2], axis=-1), fx[..., 2] - gnd_f, slit
 
 
