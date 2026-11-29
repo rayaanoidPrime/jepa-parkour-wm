@@ -250,6 +250,35 @@ corridor course lacked relative to it was terrain variety and a curriculum, not 
 - **Not ported**: the foothold prediction model, "virtual floors" (visible, non-colliding), travel-direction bins in the
   sampler, TGI's G1 / ANYmal-specific kinematics and actuator model, the pallet / wave / corridor terrains.
 
+### 15. Go1Tiles results (single seed, 1500-6000 iterations, 1024 envs, no long run yet)
+All numbers are goal success (within 0.5 m at the 8 s limit) over 256-313 eval episodes drawn equally from all tiles, so
+per-type counts are 14-35 (stones 73-90): treat differences below ~20 points as noise.
+- **t1 (first run, 6000 iterations).** 47 / 30 / 45 / 42% at the four checkpoints, flat after ~1500 iterations. Stepping
+  stones ~0% at every level, and episodes there ended after ~95 steps (belly 59-66%, tilt 38-48%, fell 0%).
+- **A bug in my spawn contaminated t1.** Tiles spawned the robot 0.35 m above the terrain (0.1 m above standing height)
+  with random base velocities of +-0.5. A zero-action robot landed rolling and slowly tipped over: 12-25% of envs were
+  tilt-terminated within 2 s even on flat tiles (`scripts/diag_stand.py`, `diag_stand3.py`). Fix: spawn 0.29 m, velocities
+  +-0.1. After it a standing robot survives 100% over 2 s on every tile type / level tested. All results below use the fix.
+- **t2 @1500 iterations (coarse 12 x 8 heightmap):** overall 36%. By type: slopes 87-89%, rough 59%, stairs down 57%,
+  boxes 57%, climb down 59%, stairs up 24%, climb up 26%, gap 5%, stones 0%. Timeouts 65% (early terminations are now
+  mostly tilt 25%, belly 9%).
+- **t3fine (5 cm, 29 x 21 heightmap, `env.hmap_step=0.05`):** overall 40%, stones 0%, gap 0%. A finer map alone does not
+  help stones. Per-type numbers moved by +-30 points both ways, which shows the noise level of a 1500-iteration eval.
+- **Stones trace (`scripts/diag_stones.py`, t3fine, level 0):** all 16 episodes survive 400 steps, feet are almost never
+  over a slit, but the robot barely moves (goal distance 3.3 -> 3.2 m): it freezes. Hypothesis (not proven): the deep
+  pits (0.8-1.5 m) put values far outside the range the heightmap has elsewhere, and the policy learns not to move.
+- **t4shallow (5 cm map + `env.pit_scale=0.2`, pits 0.16-0.30 m deep):** gap 0% -> 54%, overall 41%, stones still 0%.
+  The stones policy now walks to the goal (final distance 0.1-1.3 m, 3 of 16 within 0.5 m) but all 16 episodes end early
+  (tilt 12, belly 3, left tile 1; steps 69-279 of 400), so none count as successes. Why it tips over is not diagnosed.
+- **Curriculum waste.** Terrain types keep fixed prior shares, so stones (prior 0.25, the largest) take ~29% of episodes
+  at ~0% success. Not yet changed. Gap works only with shallow pits (easier than TGI's); stones unsolved.
+- **Added:** `env.hmap_step` (heightmap spacing, 0 = old 12 x 8), `env.pit_scale` (pit depth multiplier, default 1 =
+  unchanged), `scripts/diag_stand*.py`, `diag_stones.py`, `slurm/eval_tiles_probe.sbatch`; ENDED-BY termination reasons in
+  `jpw.eval`.
+- **Open for the long run:** lower the stones prior (e.g. 0.05-0.10) or drop stones; keep `pit_scale=0.2` for gap; decide
+  whether the 5 cm heightmap is worth it (no measured benefit yet, 6x the heightmap input). Untested: more than 1500
+  iterations with the spawn fix, multiple seeds, 2 GPUs on Go1Tiles.
+
 ## Status and what is left
 
 **Done and tested:** everything in the code map, including the grounded goal agent (terrain-conditioned dynamics, actor /
@@ -260,8 +289,7 @@ randomisation (smoke). 24 unit / integration tests (CPU) plus short GPU runs.
 **Not done:**
 1. **Deployable actor.** The grounded actor sees the exact heightmap and the privileged latent. The plan's deployable actor
    (proprioception + depth only) is not integrated with the grounded agent (`ac.grounded` requires `ac.asymmetric=false`).
-2. **Success-guided curriculum.** The mixture is fixed (each env keeps one spawn because Playground's auto-reset restores
-   the first state); TGI adapts terrain difficulty from success rates.
+2. **Success-guided curriculum.** Done for `Go1Tiles` (section 14); the corridor `goal` preset still uses a fixed mixture.
 3. **Harder terrain** (stepping stones, bigger stairs, wider gaps) and held-out obstacle *types*.
 4. **Seeds.** Every parkour result is one seed.
 5. Optional: foot-impact force head, leap event, Muon, touchdown gradient cut, larger world-model batches (TGI: 2048 windows).
