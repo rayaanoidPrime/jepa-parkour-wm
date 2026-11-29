@@ -109,13 +109,14 @@ class GoalReward:
 
     def __init__(self, default_pose, soft_lo, soft_hi, ground_fn, dt=0.02, kp=35.0, kd=0.5, action_scale=0.5,
                  tau_limit=23.7, qd_limit=30.0, term_angle=1.4, term_height=0.12, pit_z=None, lane_half=None,
-                 weights=None, tile_size=None):
+                 weights=None, tile_size=None, max_speed=2.0):
         self.default_pose = jnp.asarray(default_pose, jnp.float32)
         self.lo, self.hi = jnp.asarray(soft_lo, jnp.float32), jnp.asarray(soft_hi, jnp.float32)
         self.ground, self.dt = ground_fn, dt
         self.kp, self.kd, self.scale = kp, kd, action_scale
         self.tau_limit, self.qd_limit = tau_limit, qd_limit
         self.term_angle, self.term_height, self.pit_z, self.lane_half = term_angle, term_height, pit_z, lane_half
+        self.max_speed = max_speed  # the move bonus is paid for speeds in (0.3, max_speed) m/s toward the goal
         self.tile_size = tile_size  # tiled terrain: leaving the 8 m tile terminates (tile centre passed per call)
         self.w = dict(self.W, **(weights or {}))
 
@@ -160,7 +161,7 @@ class GoalReward:
         speed = jnp.sqrt(jnp.sum(v_b[..., :2] ** 2, -1) + eps)
         speed_w = jnp.sqrt(jnp.sum(v_w[..., :2] ** 2, -1) + eps)
         cos = jnp.sum(v_w[..., :2] * to_goal, -1) / (speed_w * dxy)
-        moving = sig((cos - 0.5) / 0.05) * sig((speed - 0.3) / 0.03) * sig((2.0 - speed) / 0.03)
+        moving = sig((cos - 0.5) / 0.05) * sig((speed - 0.3) / 0.03) * sig((self.max_speed - speed) / 0.03)
         r_move = near + (1 - near) * moving
         q = nxt["jpos"] + self.default_pose
         d_foot = jnp.mean(1.0 - contact, -1)

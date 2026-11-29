@@ -30,7 +30,7 @@ _SCENE_XML = _PARKOUR_XML.replace('pos="{posx} 0 0"', 'pos="{posx} {posy} {posz}
 
 
 def build_env(seed: int = 0, goal_rate_weight: float = -0.01, hmap_step: float = 0.0,
-              pit: float = 1.0, stones_share: float = 0.0):
+              pit: float = 1.0, stones_share: float = 0.0, max_speed: float = 2.0):
     """Returns (unwrapped Go1Tiles env, TerrainGrid)."""
     from mujoco import mjx
     from mujoco_playground._src import mjx_env
@@ -62,7 +62,8 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, hmap_step: float =
             self._grid, self._field = grid, field
             self._hm_pose_fn = field.heightmap_pose_fn(hmap_step)
             self._goal_reward = GoalReward.from_env(
-                self, field.height, pit_z=FALL_Z, weights={"rate": goal_rate_weight}, tile_size=tg.TILE)
+                self, field.height, pit_z=FALL_Z, weights={"rate": goal_rate_weight}, tile_size=tg.TILE,
+                max_speed=max_speed)
 
         def sample_command(self, rng, x_k):
             return jnp.zeros(3)  # the goal drives the policy

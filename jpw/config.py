@@ -33,6 +33,7 @@ class EnvCfg:
     # Go1Parkour: position-goal task (TGI-ANYmal / AME2): reach a goal 2.5-3.5 m ahead within the episode
     # (set episode_length=400 for 8 s). Adds goal features to the observation and uses the AME2 reward.
     goal_task: bool = False
+    goal_max_speed: float = 2.0       # goal reward pays the move bonus below this speed (m/s); 2.0 = AME2 default
     goal_rate_weight: float = -0.01   # action-rate penalty of the goal reward (TGI-G1 uses -0.1)
     # Go1Parkour: graded course (obstacle difficulty ramps up along x after a longer flat start) and the share
     # of spawns whose path to the goal has no obstacle. Each env keeps one spawn for the whole run
