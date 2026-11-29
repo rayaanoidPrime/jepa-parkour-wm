@@ -279,6 +279,29 @@ per-type counts are 14-35 (stones 73-90): treat differences below ~20 points as 
   whether the 5 cm heightmap is worth it (no measured benefit yet, 6x the heightmap input). Untested: more than 1500
   iterations with the spawn fix, multiple seeds, 2 GPUs on Go1Tiles.
 
+### 16. Reading list: NablaMimic, "better world models" post, ACP, and a first test of two NablaMimic options
+- **NablaMimic (arXiv 2610.41654, Lu and Chen):** exact gradients from a hand-written differentiable G1 simulator (not a
+  learned model), windowed first-order actor-critic. Its stabilisers: per-sample clip of the action cotangent to 3 x the
+  batch median norm inside the backward pass (without it all 3 seeds diverged), regression onto gradient-derived action
+  targets (PODS: y = a + delta g / RMS(g), 8 Adam steps), H = 64 windows, freezing unbounded contact derivatives. The paper
+  itself reports these did not give a lasting gain on world-model gradients (single seeds), and says MJX cannot do reverse
+  mode on its model, so the engine itself is not portable to our MJX setup.
+- **"How much better can world models get" post (MetaCircle AI):** its locomotion result changes the SuperMimic *policy*
+  network (history and reference-motion tokens with attention), which needs reference motion we do not have. Not implemented.
+- **ACP:** the matching paper is ETH RSL's "Humanoid Mobility via Attention-based Contacts" (arXiv 2610.31608): a G1
+  contact planner, no world model, no action-conditioned contacts, no code. The transferable part is hindsight contact
+  labelling (force > 1 N, segments >= 10 steps, 1.5 s lookahead) for a contact head. Not implemented. (If you meant a
+  different paper, I could not find an action-conditioned contact world model.)
+- **Implemented, off by default:** `ac.cot_clip` (per-sample median-relative clip of the action cotangent, kappa 3) and
+  `ac.pods_delta` / `pods_steps` / `pods_batch` (regression onto gradient-derived action targets; delta 0.05 in action
+  units is my conversion of 0.03 rad, not tuned). Unit tests cover both (48 tests pass).
+- **Test (corridor `goal` preset, DR on, single seed, 500 iterations, jobs 6610-6612 vs baseline nb0):** all arms 0%
+  success at 500 iterations, and the baseline is also 0% at 1000. Return at 500 iterations: baseline -7.0, cot_clip -37.0,
+  pods -19.0, both -26.7; final goal distance 1.43 / 1.72 / 1.12 / 1.74 m. Training time per iteration unchanged.
+  **No speedup found; the test was too short and too noisy to say either way.** The corridor preset ran at ~650 steps/s
+  here (a 1500-iteration arm needs ~80 min), which is why the comparison was cut to 500 iterations.
+- **Open:** repeat on the faster `tiles` preset or run 3000+ iterations; neither was done.
+
 ## Status and what is left
 
 **Done and tested:** everything in the code map, including the grounded goal agent (terrain-conditioned dynamics, actor /
