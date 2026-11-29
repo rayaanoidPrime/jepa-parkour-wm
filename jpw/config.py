@@ -94,6 +94,14 @@ class ACCfg:
     ema: float = 0.0
     grad_clip_value: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)
+    # nabla-Mimic stabilisers for first-order policy learning. cot_clip = kappa > 0: per-sample clip of the action
+    # cotangent to kappa x the batch median norm inside the backward pass (kappa = 3 in the paper). pods_delta > 0:
+    # replace the direct gradient step by regression onto gradient-derived action targets, a_t - delta g/RMS(g)
+    # (delta in action units, 0.05 ~ 0.03 rad of Go1's 0.5 rad scale), `pods_steps` Adam steps on `pods_batch` samples.
+    cot_clip: float = 0.0
+    pods_delta: float = 0.0
+    pods_steps: int = 8
+    pods_batch: int = 16384
     # Imagined reward and termination computed by formula from the decoded physical state (the Go1
     # Playground terms, unclipped) instead of the learned reward / continue heads. Needs wm.decode_state.
     analytic_reward: bool = False

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -43,6 +45,27 @@ def _vicreg(z: jax.Array) -> tuple[jax.Array, jax.Array]:
     off = cov - jnp.diag(jnp.diag(cov))
     cov_loss = jnp.sum(off**2) / d
     return var_loss, cov_loss
+
+
+@partial(jax.custom_vjp, nondiff_argnums=(1,))
+def clip_cot(x, kappa):
+    """Identity in the forward pass; in the backward pass each sample's cotangent (last axis = vector) is clipped to
+    kappa x the batch median norm (nabla-Mimic's per-sample clip, applied to the action cotangent at every step)."""
+    return x
+
+
+def _clip_cot_fwd(x, kappa):
+    return x, None
+
+
+def _clip_cot_bwd(kappa, _, g):
+    n = jnp.sqrt(jnp.sum(g * g, -1) + 1e-20)
+    med = jnp.median(n)
+    scale = jnp.where(med > 1e-12, jnp.minimum(1.0, kappa * med / n), 1.0)
+    return (g * scale[..., None],)
+
+
+clip_cot.defvjp(_clip_cot_fwd, _clip_cot_bwd)
 
 
 def lambda_returns(rew, cont, values, gamma, lam):
@@ -104,7 +127,7 @@ class Agent:
         if a.grad_clip_value > 0:
             actor_clip.append(optax.clip(a.grad_clip_value))
         self.wm_tx = optax.chain(optax.clip_by_global_norm(w.grad_clip), optax.adam(lr(w.lr, t.wm_updates)))
-        self.actor_tx = optax.chain(*actor_clip, optax.adam(lr(a.actor_lr, t.ac_updates), b2=a.beta2))
+        self.actor_tx = optax.chain(*actor_clip, optax.adam(lr(a.actor_lr, t.ac_updates * (a.pods_steps if a.pods_delta > 0 else 1)), b2=a.beta2))
         self.critic_tx = optax.chain(optax.clip_by_global_norm(a.grad_clip),
                                      optax.adam(lr(a.critic_lr, t.ac_updates)))
 
@@ -263,7 +286,7 @@ class Agent:
         return ts.replace(wm=wm, wm_target=target, wm_opt=opt), m
 
     # ------------------------------------------ actor-critic in imagination
-    def _rollout_grounded(self, ts, actor_params, z0, obs0, aux0, keys):
+    def _rollout_grounded(self, ts, actor_params, z0, obs0, aux0, keys, eps=None):
         """Terrain-grounded imagination: the pose is integrated from decoded velocities, the heightmap and the goal
         features are recomputed at it each step (actor / critic extras and the dynamics' terrain input), and decoded
         states are scored by the AME2 goal reward. Returns the same tuple as the plain rollout, with the actor's full
@@ -281,12 +304,20 @@ class Agent:
             tf = hm_fn(pos, yaw).reshape(nb, -1)
             return jnp.concatenate([gt.goal_features(pos, yaw, gxy, gyaw, tl), tf], -1), tf
 
-        def body(carry, k):
+        kappa = self.cfg.ac.cot_clip
+        if eps is None:
+            eps = jnp.zeros((keys.shape[0],) + a0.shape, a0.dtype)
+
+        def body(carry, xs):
+            k, ep = xs
             z, a_prev, pos, yaw, g_prev, jp_prev, tl = carry
             e, tf = ext(pos, yaw, tl)
             zin = jnp.concatenate([z, e], -1)
             mean, std = self.actor.apply(actor_params, zin)
             a, logp = sample_tanh(mean, std, k)
+            a = a + ep
+            if kappa > 0:
+                a = clip_cot(a, kappa)
             z1 = self.wm.apply(ts.wm, z, a, tf, method=WorldModel.step)
             c_prob = jax.nn.sigmoid(self.wm.apply(ts.wm, z, a, method=WorldModel.contact_logit))
             p1 = go1_state.split(self.decode_phys(ts.wm, z1))
@@ -298,7 +329,7 @@ class Agent:
             return (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1), (zin, r, 1.0 - d, logp, jnp.mean(c_prob))
 
         carry0 = (z0, a0, pos0, yaw0, s0["gravity"], s0["jpos"], tl0)
-        (z_l, _, pos_l, yaw_l, _, _, tl_l), (zs, rs, cs, logps, p_cts) = jax.lax.scan(body, carry0, keys)
+        (z_l, _, pos_l, yaw_l, _, _, tl_l), (zs, rs, cs, logps, p_cts) = jax.lax.scan(body, carry0, (keys, eps))
         zin_last = jnp.concatenate([z_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
         return zs, zin_last, rs, cs, logps, p_cts
 
@@ -312,13 +343,17 @@ class Agent:
             cmd0 = obs0[..., go1_state.CMD]            # held fixed over the imagined rollout
             a0 = obs0[..., go1_state.LAST_ACT]         # previous action at the start state
 
-        def actor_loss(actor_params):
+        def actor_loss(actor_params, eps):
             keys = jax.random.split(key, c.horizon)
 
-            def body(carry, k):
+            def body(carry, xs):
+                k, ep = xs
                 z, a_prev = carry
                 mean, std = self.actor.apply(actor_params, z)
                 a, logp = sample_tanh(mean, std, k)
+                a = a + ep
+                if c.cot_clip > 0:
+                    a = clip_cot(a, c.cot_clip)
                 z_next = self.wm.apply(ts.wm, z, a, method=WorldModel.step)
                 if self.spec.contact_dim:
                     c_prob = jax.nn.sigmoid(self.wm.apply(ts.wm, z, a, method=WorldModel.contact_logit))
@@ -337,9 +372,9 @@ class Agent:
             # (analytic policy gradients, as in Dreamer / SHAC / SuperMimic).
             a_init = a0 if analytic else jnp.zeros((z0.shape[0], self.spec.act_dim))
             if self.grounded:
-                zs, z_last, rs, cs, logps, p_cts = self._rollout_grounded(ts, actor_params, z0, obs0, aux0, keys)
+                zs, z_last, rs, cs, logps, p_cts = self._rollout_grounded(ts, actor_params, z0, obs0, aux0, keys, eps)
             else:
-                (z_last, _), (zs, rs, cs, logps, p_cts) = jax.lax.scan(body, (z0, a_init), keys)
+                (z_last, _), (zs, rs, cs, logps, p_cts) = jax.lax.scan(body, (z0, a_init), (keys, eps))
             z_all = jnp.concatenate([zs, z_last[None]], 0)
             values = self.critic.apply(ts.critic_target, z_all)
             rets = lambda_returns(rs, cs, values, c.gamma, c.lam)  # [H, B]
@@ -356,11 +391,37 @@ class Agent:
             }
             return loss, aux
 
-        (a_loss, aux), g_a = jax.value_and_grad(actor_loss, has_aux=True)(ts.actor)
-        g_a = self._pmean(g_a)
-        aux["spread"] = self._pmean(aux["spread"])  # keeps ret_scale identical on every device
-        upd, actor_opt = self.actor_tx.update(g_a, ts.actor_opt, ts.actor)
-        actor = optax.apply_updates(ts.actor, upd)
+        eps0 = jnp.zeros((c.horizon, z0.shape[0], self.spec.act_dim), z0.dtype)
+        if c.pods_delta > 0:
+            # nabla-Mimic / PODS: take the gradient of the return w.r.t. the *actions* (a zero perturbation eps added to
+            # each sampled action), move each action by delta (RMS-normalised) along it, then regress the actor onto
+            # these targets with several Adam steps.
+            (a_loss, aux), g_eps = jax.value_and_grad(lambda e: actor_loss(ts.actor, e), has_aux=True)(eps0)
+            rms = jnp.sqrt(self._pmean(jnp.mean(g_eps**2)) + 1e-20)
+            tgt = sg(jnp.tanh(self.actor.apply(ts.actor, aux["zs"])[0]) - c.pods_delta * g_eps / rms)
+            zs_flat, tgt_flat = aux["zs"].reshape(-1, aux["zs"].shape[-1]), tgt.reshape(-1, tgt.shape[-1])
+            n_total = zs_flat.shape[0]
+            kb = jax.random.split(jax.random.fold_in(key, 7), c.pods_steps)
+            mb = min(self._local(c.pods_batch), n_total)
+
+            def reg(carry, k):
+                actor_p, opt = carry
+                idx = jax.random.randint(k, (mb,), 0, n_total)
+                loss = lambda p: jnp.mean((jnp.tanh(self.actor.apply(p, zs_flat[idx])[0]) - tgt_flat[idx]) ** 2)
+                l, g = jax.value_and_grad(loss)(actor_p)
+                g = self._pmean(g)
+                upd, opt = self.actor_tx.update(g, opt, actor_p)
+                return (optax.apply_updates(actor_p, upd), opt), l
+
+            (actor, actor_opt), reg_l = jax.lax.scan(reg, (ts.actor, ts.actor_opt), kb)
+            g_a = g_eps / rms  # for the grad-norm metric: RMS-normalised action gradient
+            aux["spread"] = self._pmean(aux["spread"])
+        else:
+            (a_loss, aux), g_a = jax.value_and_grad(actor_loss, has_aux=True)(ts.actor, eps0)
+            g_a = self._pmean(g_a)
+            aux["spread"] = self._pmean(aux["spread"])  # keeps ret_scale identical on every device
+            upd, actor_opt = self.actor_tx.update(g_a, ts.actor_opt, ts.actor)
+            actor = optax.apply_updates(ts.actor, upd)
 
         def critic_loss(critic_params):
             v = self.critic.apply(critic_params, aux["zs"])
@@ -378,7 +439,7 @@ class Agent:
             "ac/imag_return": aux["ret_mean"], "ac/imag_reward": aux["imag_reward"],
             "ac/imag_cont": aux["imag_cont"], "ac/imag_contact": aux["imag_contact"],
             "ac/ret_scale": ret_scale,
-            "ac/actor_grad_norm": optax.global_norm(g_a),
+            "ac/actor_grad_norm": optax.global_norm(g_a) if c.pods_delta <= 0 else jnp.sqrt(jnp.mean(g_a**2)),
         }
         m = self._pmean(m)
         actor_ema = optax.incremental_update(actor, ts.actor_ema, 1.0 - c.ema) if c.ema > 0 else actor

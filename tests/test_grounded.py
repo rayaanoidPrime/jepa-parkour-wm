@@ -139,3 +139,26 @@ def test_tile_bounds_enter_the_soft_termination():
     assert float(inside[0]) < 0.01 and float(outside[0]) > 0.99
     c = gt.tile_centre(jnp.asarray([[17.0, 3.0]]), 8.0)
     np.testing.assert_allclose(np.asarray(c), [[20.0, 4.0]])
+
+
+def test_clip_cot_clips_outliers_relative_to_the_median():
+    from jpw.agent import clip_cot
+
+    w = jnp.ones((6, 3)).at[0].set(1000.0)           # one sample receives a huge cotangent
+    g = jax.grad(lambda x: jnp.sum(clip_cot(x, 3.0) * w))(jnp.zeros((6, 3)))
+    n = np.linalg.norm(np.asarray(g), axis=-1)
+    assert n[0] <= 3.0 * np.median(np.linalg.norm(np.asarray(w), axis=-1)) + 1e-4 and n[0] < 1000 * 1.74
+    np.testing.assert_allclose(n[1:], np.sqrt(3.0), rtol=1e-5)   # the rest is untouched
+    np.testing.assert_allclose(np.asarray(clip_cot(w, 3.0)), np.asarray(w))  # forward is the identity
+
+
+@pytest.mark.parametrize("extra", [("ac.cot_clip=3.0",), ("ac.pods_delta=0.05", "ac.pods_steps=3", "ac.pods_batch=64"),
+                                   ("ac.cot_clip=3.0", "ac.pods_delta=0.05", "ac.pods_steps=3", "ac.pods_batch=64")])
+def test_nabla_mimic_options_train_the_actor(extra):
+    agent, spec = _agent(_cfg(extra))
+    ts = agent.init(jax.random.PRNGKey(0))
+    ts2, m = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(1))
+    assert np.isfinite(float(m["ac/actor_grad_norm"])) and float(m["ac/actor_grad_norm"]) > 0
+    moved = max(float(np.max(np.abs(np.asarray(a) - np.asarray(b))))
+                for a, b in zip(jax.tree_util.tree_leaves(ts.actor), jax.tree_util.tree_leaves(ts2.actor)))
+    assert moved > 0 and all(np.isfinite(np.asarray(x)).all() for x in jax.tree_util.tree_leaves(ts2.actor))
