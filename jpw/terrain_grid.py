@@ -203,7 +203,13 @@ class TerrainGrid:
 
     def prior(self) -> np.ndarray:
         p = np.asarray([PRIOR[t] for t in self.types], np.float64)
-        return p / p.sum()
+        p = p / p.sum()
+        share = getattr(self, "stones_share", 0.0)
+        if share > 0 and "stones" in self.types:  # give stones this share, the other types keep their relative shares
+            i = self.types.index("stones")
+            rest = np.delete(p, i)
+            p = np.insert(rest / rest.sum() * (1.0 - share), i, share)
+        return p
 
 
 class TerrainField:
