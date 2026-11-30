@@ -1,4 +1,4 @@
-"""Goal-reaching task for Go1 parkour: pose integration, goal features and the AME2 / TGI-ANYmal reward.
+"""Goal-reaching task for Go1 on the tile grid: pose integration, goal features and the AME2 / TGI-ANYmal reward.
 
 The ANYmal variant of Terrain-Grounded Imagination trains a position-goal task (Rudin et al. 2022): reach a
 goal position and heading within the episode (8 s), with the AME2 reward (Zhang et al. 2026, Table I).
@@ -72,11 +72,6 @@ def body_rates_from_gravity(g_prev, g_next, dt):
     return -jnp.cross(_unit(g_next), (g_next - g_prev) / dt)
 
 
-def tile_centre(pos, tile_size):
-    """Centre (x, y) of the tile (tiles are aligned at the origin) that contains the base position `pos`."""
-    return (jnp.floor(pos[..., :2] / tile_size) + 0.5) * tile_size
-
-
 def goal_features(pos, yaw, goal_xy, goal_yaw, t_left_s):
     """Goal in the heading frame + remaining time: [..., 5]."""
     d = goal_xy - pos[..., :2]
@@ -108,15 +103,14 @@ class GoalReward:
              rate=-0.01, qlim=-1000.0, qdlim=-1.0, taulim=-1.0, power=-0.002, face=2.0, lat=-1.0)
 
     def __init__(self, default_pose, soft_lo, soft_hi, ground_fn, dt=0.02, kp=35.0, kd=0.5, action_scale=0.5,
-                 tau_limit=23.7, qd_limit=30.0, term_angle=1.4, term_height=0.12, pit_z=None, lane_half=None,
-                 weights=None, tile_size=None, max_speed=2.0):
+                 tau_limit=23.7, qd_limit=30.0, term_angle=1.4, term_height=0.12, pit_z=None,
+                 weights=None, tile_size=None):
         self.default_pose = jnp.asarray(default_pose, jnp.float32)
         self.lo, self.hi = jnp.asarray(soft_lo, jnp.float32), jnp.asarray(soft_hi, jnp.float32)
         self.ground, self.dt = ground_fn, dt
         self.kp, self.kd, self.scale = kp, kd, action_scale
         self.tau_limit, self.qd_limit = tau_limit, qd_limit
-        self.term_angle, self.term_height, self.pit_z, self.lane_half = term_angle, term_height, pit_z, lane_half
-        self.max_speed = max_speed  # the move bonus is paid for speeds in (0.3, max_speed) m/s toward the goal
+        self.term_angle, self.term_height, self.pit_z = term_angle, term_height, pit_z
         self.tile_size = tile_size  # tiled terrain: leaving the 8 m tile terminates (tile centre passed per call)
         self.w = dict(self.W, **(weights or {}))
 
@@ -128,14 +122,12 @@ class GoalReward:
 
     # ------------------------------------------------------------------
     def soft_termination(self, pos, g_b, tz=0.02, tt=0.03, tile_xy=None):
-        """1 - P(alive): tilt, belly too close to the terrain, pit, lane, tile exit (all differentiable)."""
+        """1 - P(alive): tilt, belly too close to the terrain, pit, tile exit (all differentiable)."""
         sig = jax.nn.sigmoid
         hb = pos[..., 2] - self.ground(pos[..., 0], pos[..., 1])
         alive = sig((-g_b[..., 2] - jnp.cos(self.term_angle)) / tt) * sig((hb - self.term_height) / tz)
         if self.pit_z is not None:
             alive = alive * sig((pos[..., 2] - self.pit_z) / tz)
-        if self.lane_half is not None:
-            alive = alive * sig((self.lane_half - jnp.abs(pos[..., 1])) / 0.05)
         if self.tile_size is not None and tile_xy is not None:
             half = self.tile_size / 2 - 0.05
             off = jnp.abs(pos[..., :2] - tile_xy)
@@ -161,7 +153,7 @@ class GoalReward:
         speed = jnp.sqrt(jnp.sum(v_b[..., :2] ** 2, -1) + eps)
         speed_w = jnp.sqrt(jnp.sum(v_w[..., :2] ** 2, -1) + eps)
         cos = jnp.sum(v_w[..., :2] * to_goal, -1) / (speed_w * dxy)
-        moving = sig((cos - 0.5) / 0.05) * sig((speed - 0.3) / 0.03) * sig((self.max_speed - speed) / 0.03)
+        moving = sig((cos - 0.5) / 0.05) * sig((speed - 0.3) / 0.03) * sig((2.0 - speed) / 0.03)
         r_move = near + (1 - near) * moving
         q = nxt["jpos"] + self.default_pose
         d_foot = jnp.mean(1.0 - contact, -1)

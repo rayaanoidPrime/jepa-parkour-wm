@@ -1,5 +1,5 @@
 """Full-state checkpoints (params, EMA targets, optimiser states) that can be resumed or loaded
-for evaluation / export. The replay buffer is not saved."""
+for evaluation. The replay buffer is not saved."""
 from __future__ import annotations
 
 import os
@@ -38,7 +38,5 @@ def load(path: str) -> tuple[Config, Spec, Agent, TrainState, dict]:
     spec = Spec.from_dict(blob["spec"])
     agent = Agent(cfg, spec)
     template = agent.init(jax.random.PRNGKey(0))
-    state = dict(blob["ts"])
-    state.setdefault("actor_ema", state["actor"])  # checkpoints from before the EMA actor
-    ts = serialization.from_state_dict(template, state)
+    ts = serialization.from_state_dict(template, dict(blob["ts"]))
     return cfg, spec, agent, ts, {"it": blob["it"], "env_steps": blob["env_steps"]}

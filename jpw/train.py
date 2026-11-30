@@ -1,18 +1,15 @@
-"""Train a JEPA world model and a policy inside it.
+"""Train a JEPA world model and a terrain-grounded policy inside it on Go1Tiles.
 
 Each iteration:
   1. collect `collect_steps` steps from every simulator env with the current policy,
   2. append them to the on-device replay buffer,
-  3. take `wm_updates` JEPA world-model steps and `ac_updates` imagination actor-critic steps.
+  3. take `wm_updates` JEPA world-model steps and `ac_updates` imagination actor-critic steps,
+  4. feed the finished episodes to the success-guided curriculum, which re-weights the tiles.
 
 Usage:
-  python -m jpw.train --preset dummy                      # CPU sanity check, no MuJoCo
-  python -m jpw.train --preset dummy_full                 # + heightmap, contact head, student actor
-  python -m jpw.train --preset smoke                      # small MJX run
-  python -m jpw.train --set env.num_envs=4096 ac.horizon=32
-  python -m jpw.train --set train.resume=runs/x/ckpt_0001000.pkl        # continue a run
-  python -m jpw.train --set train.init_data=data/go1 train.pretrain_updates=500   # offline stage 1
-  python -m jpw.train --preset parkour_mgpu               # data parallel over all allocated GPUs
+  python -m jpw.train --preset tiles_smoke                # short check on real MJX envs
+  python -m jpw.train --preset tiles --set train.num_devices=2 env.num_envs=2048 wm.batch=1024 ac.batch=2048
+  python -m jpw.train --preset tiles --set train.resume=runs/x/ckpt_0001000.pkl        # continue a run
 """
 from __future__ import annotations
 
@@ -28,6 +25,7 @@ from jpw import checkpoint, replay
 from jpw.agent import Agent
 from jpw.collect import make_collect
 from jpw.config import build_config
+from jpw.curriculum import SuccessGuidedSampler
 from jpw.envs import get_spec, make_env
 from jpw.parallel import Parallel, replica_diff
 
@@ -68,20 +66,13 @@ def main(argv=None):
     key, k_env, k_agent = jax.random.split(key, 3)
     env_keys = jax.random.split(k_env, n)
     env_state = par.reset_env(env, env_keys, n) if par else jax.jit(env.reset)(env_keys)
-    spec = get_spec(env_state, cfg.env, env.action_size)
+    spec = get_spec(env_state, env.action_size)
     print(f"env={cfg.env.name} num_envs={n} spec={spec}", flush=True)
 
     agent = Agent(cfg, spec)
-    if cfg.ac.grounded:
-        from jpw import parkour
-
-        base_env = env.unwrapped
-        agent.task = base_env._goal_reward
-        agent.hm_fn = base_env._hm_pose_fn
-    elif cfg.ac.analytic_reward:
-        from jpw.go1_state import Go1Task
-
-        agent.task = Go1Task.from_env(env, cfg.env.alive_bonus)
+    base_env = env.unwrapped
+    agent.task = base_env._goal_reward
+    agent.hm_fn = base_env._hm_pose_fn
     ts = agent.init(k_agent)
     start_it, env_steps = 0, 0
     if t.resume:
@@ -93,45 +84,15 @@ def main(argv=None):
         ts = par.replicate(ts)
 
     seq_len = cfg.wm.pred_horizon + 1
-    if t.init_data:
-        from jpw.export import load_rollouts
-
-        arrays, data_spec = load_rollouts(t.init_data)
-        _check_spec(f"data {t.init_data}", data_spec, spec)
-        if arrays["obs"].shape[1] != n:
-            raise ValueError(f"data has {arrays['obs'].shape[1]} envs but env.num_envs={n}; "
-                             "export with the same num_envs")
-        if par:
-            rb, rb_sh = par.init_replay(t.replay_capacity, n, spec)
-            add_p = par.make_add(rb_sh)
-            for chunk in replay.chunks(arrays, t.replay_capacity):
-                rb = add_p(rb, par.put_time(chunk))
-        else:
-            rb = replay.from_arrays(arrays, t.replay_capacity, spec)
-        filled = int(rb.size)
-        print(f"preloaded {filled} replay rows from {t.init_data}", flush=True)
-        if t.pretrain_updates:
-            pretrain = (par.make_learner(agent, rb)[1] if par
-                        else jax.jit(agent.pretrain, donate_argnums=(0,)))
-            for i in range(t.pretrain_updates):
-                key, k = jax.random.split(key)
-                ts, pm = pretrain(ts, rb, k)
-                if i % max(t.log_every, 1) == 0 or i == t.pretrain_updates - 1:
-                    pm = jax.device_get(pm)
-                    print(f"[pretrain {i}] jepa={pm['wm/jepa']:.4g} latent_std={pm['wm/latent_std']:.4g} "
-                          f"reward={pm['wm/reward']:.4g}", flush=True)
+    if par:
+        rb, rb_sh = par.init_replay(t.replay_capacity, n, spec)
     else:
-        if par:
-            rb, rb_sh = par.init_replay(t.replay_capacity, n, spec)
-        else:
-            rb = replay.init(t.replay_capacity, n, spec)
-        filled = 0
+        rb = replay.init(t.replay_capacity, n, spec)
+    filled = 0
 
     sampler = None
-    if cfg.env.name == "Go1Tiles" and cfg.env.curriculum:
-        from jpw.curriculum import SuccessGuidedSampler
-
-        grid = env.unwrapped._grid
+    if cfg.env.curriculum:
+        grid = base_env._grid
         e = cfg.env
         sampler = SuccessGuidedSampler(grid.num_levels, grid.types, grid.prior(), e.sgs_window, e.sgs_target,
                                        e.sgs_kappa, e.sgs_temperature, neighbor=e.sgs_neighbor)
@@ -143,11 +104,10 @@ def main(argv=None):
 
         env_state = set_weights(env_state, sampler.weights())
 
-    collect = make_collect(env, agent, t.collect_steps, cfg.env.use_privileged, cfg.env.use_heightmap,
-                           par=par)
+    collect = make_collect(env, agent, t.collect_steps, par=par)
     if par:
         add = par.make_add(rb_sh)
-        update = par.make_learner(agent, rb)[0]
+        update = par.make_learner(agent, rb)
     else:
         add = jax.jit(replay.add_chunk, donate_argnums=(0,))
         update = jax.jit(agent.update, donate_argnums=(0,))

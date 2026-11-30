@@ -4,7 +4,7 @@
     and stores its own replay shard; nothing but gradients crosses devices),
   * parameters / optimiser state are replicated,
   * env stepping runs under jit with sharded inputs (XLA partitions the batched env),
-  * the learner (`Agent.update` / `Agent.pretrain`) runs per device inside shard_map on its local
+  * the learner (`Agent.update`) runs per device inside shard_map on its local
     replay shard, with gradients averaged over the mesh (see Agent._pmean).
 
 Batch sizes in the config are *global*: each device samples batch // num_devices windows. Enable
@@ -48,9 +48,6 @@ class Parallel:
     def put_env(self, x):
         return jax.device_put(x, self.env)
 
-    def put_time(self, tree):
-        return jax.device_put(tree, self.time)
-
     def _env_tree(self, shapes, n_envs: int):
         return jax.tree_util.tree_map(
             lambda s: self.env if (s.ndim >= 1 and s.shape[0] == n_envs) else self.repl, shapes)
@@ -73,8 +70,7 @@ class Parallel:
 
     # ---- replay ----
     def _replay_tree(self, rb, time, scalar):
-        d = {k: (None if getattr(rb, k) is None else time) for k in replay.FIELDS}
-        return rb.replace(**d, ptr=scalar, size=scalar)
+        return rb.replace(**{k: time for k in replay.FIELDS}, ptr=scalar, size=scalar)
 
     def init_replay(self, capacity: int, n_envs: int, spec):
         make = lambda: replay.init(capacity, n_envs, spec)
@@ -86,16 +82,12 @@ class Parallel:
 
     # ---- learner ----
     def make_learner(self, agent, rb):
-        """(update, pretrain): jitted shard_map versions of Agent.update / Agent.pretrain."""
+        """Jitted shard_map version of Agent.update."""
         agent.axis, agent.ndev = AXIS, self.n
         specs = self._replay_tree(rb, P(None, AXIS), P())
-
-        def wrap(fn):
-            sm = shard_map(fn, mesh=self.mesh, in_specs=(P(), specs, P()), out_specs=(P(), P()),
-                           check_rep=False)
-            return jax.jit(sm, donate_argnums=(0,))
-
-        return wrap(agent.update), wrap(agent.pretrain)
+        sm = shard_map(agent.update, mesh=self.mesh, in_specs=(P(), specs, P()), out_specs=(P(), P()),
+                       check_rep=False)
+        return jax.jit(sm, donate_argnums=(0,))
 
 
 def replica_diff(tree) -> float:

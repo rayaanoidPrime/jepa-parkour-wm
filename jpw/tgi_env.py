@@ -20,17 +20,50 @@ import jax.numpy as jnp
 import numpy as np
 
 from jpw import terrain_grid as tg
-from jpw.parkour import _SCENE_XML as _PARKOUR_XML
 
 FALL_Z = -0.5   # base below this: fell into a gap / off a stone (legit Go1 positions are > -0.4)
 
-# the parkour scene with a free hfield pose: replace its fixed-pose geom
-_SCENE_XML = _PARKOUR_XML.replace('pos="{posx} 0 0"', 'pos="{posx} {posy} {posz}"').replace(
-    'size="{rx} {ry} {zmax} 0.1"', 'size="{rx} {ry} {zmax} 0.5"')
+_SCENE_XML = """<mujoco model="go1 tiles scene">
+  <include file="go1_mjx_feetonly.xml"/>
+
+  <statistic center="0 0 0.1" extent="0.8" meansize="0.04"/>
+
+  <visual>
+    <rgba force="1 0 0 1"/>
+    <global azimuth="120" elevation="-20"/>
+    <map force="0.01"/>
+    <scale forcewidth="0.3" contactwidth="0.5" contactheight="0.2"/>
+    <quality shadowsize="8192"/>
+  </visual>
+
+  <asset>
+    <texture type="2d" name="groundplane" file="assets/rocky_texture.png"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance=".8"/>
+    <hfield name="hfield" nrow="{nrow}" ncol="{ncol}" size="{rx} {ry} {zmax} 0.5"/>
+  </asset>
+
+  <worldbody>
+    <geom name="floor" type="hfield" hfield="hfield" pos="{posx} {posy} {posz}" material="groundplane"
+      contype="1" conaffinity="0" priority="1" friction="1.0"/>
+  </worldbody>
+
+  <keyframe>
+    <key name="home" qpos="
+    0 0 0.35
+    1 0 0 0
+    0.1 0.9 -1.8
+    -0.1 0.9 -1.8
+    0.1 0.9 -1.8
+    -0.1 0.9 -1.8"
+      ctrl="0.1 0.9 -1.8 -0.1 0.9 -1.8 0.1 0.9 -1.8 -0.1 0.9 -1.8"/>
+    <key name="home_higher" qpos="0 0 0.35 1 0 0 0 0 0.82 -1.63 0 0.82 -1.63 0 0.82 -1.63 0 0.82 -1.63"
+      ctrl="0 0.82 -1.63 0 0.82 -1.63 0 0.82 -1.63 0 0.82 -1.63"/>
+  </keyframe>
+</mujoco>
+"""
 
 
-def build_env(seed: int = 0, goal_rate_weight: float = -0.01, hmap_step: float = 0.0,
-              pit: float = 1.0, stones_share: float = 0.0, max_speed: float = 2.0):
+def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, stones_share: float = 0.0):
     """Returns (unwrapped Go1Tiles env, TerrainGrid)."""
     from mujoco import mjx
     from mujoco_playground._src import mjx_env
@@ -39,8 +72,7 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, hmap_step: float =
 
     from jpw.goal_task import GoalReward
 
-    grid = tg.TerrainGrid(seed, pit=pit)
-    grid.stones_share = stones_share
+    grid = tg.TerrainGrid(seed, pit=pit, stones_share=stones_share)
     field = tg.TerrainField(grid)
     prior_cell = np.tile(grid.prior(), grid.num_levels).astype(np.float32)  # type prior spread over levels
     prior_cell = jnp.asarray(prior_cell / prior_cell.sum())
@@ -60,10 +92,9 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, hmap_step: float =
             self._mjx_model = mjx.put_model(self._mj_model)
             self._post_init()
             self._grid, self._field = grid, field
-            self._hm_pose_fn = field.heightmap_pose_fn(hmap_step)
+            self._hm_pose_fn = field.heightmap_pose_fn()
             self._goal_reward = GoalReward.from_env(
-                self, field.height, pit_z=FALL_Z, weights={"rate": goal_rate_weight}, tile_size=tg.TILE,
-                max_speed=max_speed)
+                self, field.height, pit_z=FALL_Z, weights={"rate": goal_rate_weight}, tile_size=tg.TILE)
 
         def sample_command(self, rng, x_k):
             return jnp.zeros(3)  # the goal drives the policy

@@ -23,6 +23,9 @@ RES = 0.05           # grid resolution (m); TGI hf terrains use 0.1
 NS = int(round(TILE / RES))
 NUM_LEVELS = 10      # difficulty levels (rows), as in TGI
 PLATFORM = 2.0       # start platform width (m)
+NOMINAL_BASE_H = 0.27                # standing base height: the heightmap is relative to the base plus this
+HM_X = np.linspace(-0.2, 1.2, 12)    # heightmap sample points ahead of the base (yaw frame)
+HM_Y = np.linspace(-0.5, 0.5, 8)
 RADIUS = 3.7         # structures extend to this Chebyshev distance from the tile centre
 HEIGHT_SCALE = 0.55  # Go1 vs the G1 / ANYmal stair, box and slope heights
 LENGTH_SCALE = 0.65  # Go1 vs ANYmal stone sizes and gaps
@@ -175,9 +178,10 @@ def make_tile(kind: str, u: float, rng: np.random.Generator, pit: float = 1.0) -
 class TerrainGrid:
     """num_levels rows (y) x len(types) columns (x) of tiles in one heightfield."""
 
-    def __init__(self, seed: int = 0, num_levels: int = NUM_LEVELS, types: tuple = TYPES, pit: float = 1.0):
+    def __init__(self, seed: int = 0, num_levels: int = NUM_LEVELS, types: tuple = TYPES, pit: float = 1.0,
+                 stones_share: float = 0.0):
         rng = np.random.default_rng(seed)
-        self.types, self.num_levels = tuple(types), num_levels
+        self.types, self.num_levels, self.stones_share = tuple(types), num_levels, stones_share
         self.nrow, self.ncol = num_levels * NS, len(self.types) * NS
         self.elev = np.zeros((self.nrow, self.ncol), np.float32)
         self.centre_z = np.zeros((num_levels, len(self.types)), np.float32)
@@ -197,18 +201,14 @@ class TerrainGrid:
         nt = len(self.types)
         return (cell % nt) * TILE + TILE / 2, (cell // nt) * TILE + TILE / 2
 
-    def group(self) -> np.ndarray:
-        """Terrain type index of every cell (cell = level * num_types + type)."""
-        return np.tile(np.arange(len(self.types)), self.num_levels)
-
     def prior(self) -> np.ndarray:
+        """Share of episodes per terrain type; `stones_share` > 0 overrides the stepping stones' share."""
         p = np.asarray([PRIOR[t] for t in self.types], np.float64)
         p = p / p.sum()
-        share = getattr(self, "stones_share", 0.0)
-        if share > 0 and "stones" in self.types:  # give stones this share, the other types keep their relative shares
+        if self.stones_share > 0 and "stones" in self.types:  # the other types keep their relative shares
             i = self.types.index("stones")
             rest = np.delete(p, i)
-            p = np.insert(rest / rest.sum() * (1.0 - share), i, share)
+            p = np.insert(rest / rest.sum() * (1.0 - self.stones_share), i, self.stones_share)
         return p
 
 
@@ -222,14 +222,8 @@ class TerrainField:
     def height(self, x, y):
         return ndi.map_coordinates(self.e, [y / RES, x / RES], order=1, mode="nearest")
 
-    def heightmap_pose_fn(self, step: float = 0.0):
-        """(pos [..., 3], yaw [...]) -> heightmap [..., H, W] relative to the base. step = 0: the coarse 12 x 8 layout
-        of jpw.parkour; step > 0: the same 1.4 x 1.0 m window sampled every `step` metres (0.05 -> 29 x 21)."""
-        from jpw.parkour import HM_X, HM_Y, NOMINAL_BASE_H
-
-        if step > 0:
-            HM_X = np.arange(-0.2, 1.2 + 1e-6, step)
-            HM_Y = np.arange(-0.5, 0.5 + 1e-6, step)
+    def heightmap_pose_fn(self):
+        """(pos [..., 3], yaw [...]) -> heightmap [..., 12, 8] (ahead of the base, yaw-aligned), relative to the base."""
         gx, gy = np.meshgrid(HM_X, HM_Y, indexing="ij")
         gx, gy = jnp.asarray(gx, jnp.float32), jnp.asarray(gy, jnp.float32)
 
@@ -241,9 +235,9 @@ class TerrainField:
 
         return fn
 
-    def heightmap_fn(self, step: float = 0.0):
-        """qpos[..., :7] (base pos + wxyz quat) -> heightmap, as jpw.parkour.make_heightmap_fn."""
+    def heightmap_fn(self):
+        """qpos[..., :7] (base pos + wxyz quat) -> heightmap."""
         from jpw.goal_task import yaw_from_quat
 
-        pose = self.heightmap_pose_fn(step)
+        pose = self.heightmap_pose_fn()
         return lambda qpos: pose(qpos[..., :3], yaw_from_quat(qpos[..., 3:7]))

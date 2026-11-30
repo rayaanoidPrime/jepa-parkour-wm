@@ -10,10 +10,6 @@ def symlog(x):
     return jnp.sign(x) * jnp.log1p(jnp.abs(x))
 
 
-def symexp(x):
-    return jnp.sign(x) * jnp.expm1(jnp.abs(x))
-
-
 class MLP(nn.Module):
     hidden: int
     depth: int
@@ -33,7 +29,7 @@ class MLP(nn.Module):
 
 
 class HeightmapCNN(nn.Module):
-    """[..., H, W] heightmap / depth image -> [..., out] features (any number of leading dims)."""
+    """[..., H, W] heightmap -> [..., out] features (any number of leading dims)."""
 
     channels: int
     out: int
@@ -50,79 +46,56 @@ class HeightmapCNN(nn.Module):
 
 
 class ObsEncoder(nn.Module):
-    """Vector observation (+ optional heightmap) -> layer-normed latent."""
+    """Vector observation + heightmap -> layer-normed latent."""
 
     hidden: int
     depth: int
     latent_dim: int
-    use_hmap: bool = False
     cnn_channels: int = 32
 
     @nn.compact
-    def __call__(self, vec, hmap=None):
-        x = vec
-        if self.use_hmap:
-            f = HeightmapCNN(self.cnn_channels, self.hidden)(hmap)
-            x = jnp.concatenate([vec, f], axis=-1)
-        return MLP(self.hidden, self.depth, self.latent_dim, ln_out=True)(x)
+    def __call__(self, vec, hmap):
+        f = HeightmapCNN(self.cnn_channels, self.hidden)(hmap)
+        return MLP(self.hidden, self.depth, self.latent_dim, ln_out=True)(jnp.concatenate([vec, f], axis=-1))
 
 
 class WorldModel(nn.Module):
-    """Decoder-free JEPA world model.
+    """Decoder-free JEPA world model with an exact-state decoder head.
 
-    decode:   z_t -> physical state           (optional head; exact state for analytic reward / termination)
     encode:   (o_t, h_t) -> z_t               (trained against an EMA target encoder)
-    step:     (z_t, a_t) -> z_{t+1}           (residual, layer-normed latent dynamics)
-    reward:   (z_t, a_t) -> r_t               (predicted in symlog space)
-    cont:     (z_t, a_t) -> P(episode continues after this step)
-    contact:  (z_t, a_t) -> P(each contact flag is set after this step)
-    student:  (proprio_t, h_t) -> z_t         (deployable encoder; only if `asymmetric`)
+    step:     (z_t, a_t, tf_t) -> z_{t+1}     (residual, layer-normed latent dynamics; tf_t = heightmap at the pose)
+    decode:   z_t -> physical state           (exact state the goal reward and termination are computed from)
+    reward / cont: (z_t, a_t) -> r_t (symlog), P(episode continues); trained as auxiliary heads
+    contact:  (z_t, a_t) -> P(each foot is in contact after this step)
 
-    o_t is the full world-model input (proprio, plus privileged state if enabled); h_t is the
-    optional heightmap. The student sees proprio = o_t[..., :prop_dim] and h_t only.
+    o_t is the full world-model input (proprio, privileged state, goal features); h_t is the heightmap.
     """
 
     latent_dim: int
     hidden: int
     depth: int
-    obs_dim: int = 1
-    prop_dim: int = 1
-    use_hmap: bool = False
-    cnn_channels: int = 32
-    contact_dim: int = 0
-    asymmetric: bool = False
-    phys_dim: int = 0          # > 0: decoder head from the latent to the exact physical state
-    tf_dim: int = 0            # > 0: terrain features (flattened heightmap at the pose) feed the dynamics step
+    cnn_channels: int
+    contact_dim: int
+    phys_dim: int
+    tf_dim: int
 
     def setup(self):
-        self.encoder = ObsEncoder(self.hidden, self.depth, self.latent_dim, self.use_hmap, self.cnn_channels)
-        if self.asymmetric:
-            self.student_enc = ObsEncoder(self.hidden, self.depth, self.latent_dim, self.use_hmap,
-                                          self.cnn_channels)
+        self.encoder = ObsEncoder(self.hidden, self.depth, self.latent_dim, self.cnn_channels)
         self.dynamics = MLP(self.hidden, self.depth, self.latent_dim)
         self.dyn_norm = nn.LayerNorm()
         self.reward_head = MLP(self.hidden, 2, 1)
         self.cont_head = MLP(self.hidden, 2, 1)
-        if self.contact_dim:
-            self.contact_head = MLP(self.hidden, 2, self.contact_dim)
-        if self.phys_dim:
-            self.phys_head = MLP(self.hidden, 2, self.phys_dim)
+        self.contact_head = MLP(self.hidden, 2, self.contact_dim)
+        self.phys_head = MLP(self.hidden, 2, self.phys_dim)
 
-    def encode(self, obs, hmap=None):
+    def encode(self, obs, hmap):
         return self.encoder(obs, hmap)
 
-    def student(self, obs, hmap=None):
-        return self.student_enc(obs[..., : self.prop_dim], hmap)
-
-    def step(self, z, a, tf=None):
-        x = jnp.concatenate([z, a] if (not self.tf_dim or tf is None) else [z, a, tf], -1)
-        return self.dyn_norm(z + self.dynamics(x))
+    def step(self, z, a, tf):
+        return self.dyn_norm(z + self.dynamics(jnp.concatenate([z, a, tf], -1)))
 
     def reward_symlog(self, z, a):
         return self.reward_head(jnp.concatenate([z, a], -1))[..., 0]
-
-    def reward(self, z, a):
-        return symexp(self.reward_symlog(z, a))
 
     def cont_logit(self, z, a):
         return self.cont_head(jnp.concatenate([z, a], -1))[..., 0]
@@ -134,15 +107,11 @@ class WorldModel(nn.Module):
         """Latent -> physical state, in units of go1_state.SD (multiply by SD for raw units)."""
         return self.phys_head(z)
 
-    def __call__(self, obs, a, hmap=None):  # only used to initialise every submodule
+    def __call__(self, obs, a, hmap):  # only used to initialise every submodule
         z = self.encode(obs, hmap)
-        if self.phys_dim:
-            self.decode(z)
-        if self.asymmetric:
-            self.student(obs, hmap)
-        if self.contact_dim:
-            self.contact_logit(z, a)
-        tf = jnp.zeros(z.shape[:-1] + (self.tf_dim,)) if self.tf_dim else None
+        self.decode(z)
+        self.contact_logit(z, a)
+        tf = jnp.zeros(z.shape[:-1] + (self.tf_dim,))
         return self.step(z, a, tf), self.reward_symlog(z, a), self.cont_logit(z, a)
 
 
