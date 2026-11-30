@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time, bare-metal (no container) Python env on the cluster, managed with uv. Run on a login
-# node from the repo root:  bash scripts/setup_cluster_env.sh   (or remotely: scripts/remote.sh setup)
+# node from the repo root:  bash scripts/setup_cluster_env.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f cluster.env ] && source cluster.env

@@ -1,5 +1,14 @@
 # Findings from the exploration phase
 
+> **Note (repo cleanup).** This document is the history. The code it names for setups that are no longer in the tree
+> (the corridor `Go1Parkour` env and its presets, the deployable student actor, rollout export, `ac.cot_clip` /
+> `ac.pods_*`, `env.hmap_step`, `env.goal_max_speed`, the diag / bench / exp scripts) lives at git tag `pre-cleanup`.
+> The big-run code is `python -m jpw.train --preset tiles` (see README.md).
+> Also: before the cleanup `jpw.eval` started the *first* episode of every env on a tile drawn from the training prior,
+> ignoring `--types / --levels`; with `--episodes` equal to `--num-envs` (the stones / gap probes) the type restriction
+> therefore did not apply, and the per-type counts in the evals above are prior-weighted for that first batch.
+> The per-type success rates themselves are still right (they are counted per finished tile). Fixed in the cleanup.
+
 Everything learned before the large parkour run, from two autonomous exploration windows. Numbers come from
 short runs on one MI300X unless stated; flat-terrain comparisons are 1-2 seeds and the parkour goal-task results are
 a single seed, and single evals are noisy (the same checkpoint varied by 10-45% in episode length), so read them as

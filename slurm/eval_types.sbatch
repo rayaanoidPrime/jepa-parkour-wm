@@ -1,7 +1,7 @@
 #!/bin/bash
-# Probe the easy levels of chosen Go1Tiles terrain types and report why episodes end.
-#   [TYPES="stones gap"] sbatch slurm/eval_tiles_probe.sbatch CKPT
-#SBATCH --job-name=probe
+# Evaluate chosen Go1Tiles terrain types on levels 0-1 and 2-3 and report why episodes end.
+#   [TYPES="stones gap"] sbatch slurm/eval_types.sbatch CKPT
+#SBATCH --job-name=evtypes
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --gres=gpu:1
@@ -20,7 +20,7 @@ CK="$1"
 for t in ${TYPES:-stones gap climb_up stairs_down}; do
   for lv in "0 1" "2 3"; do
     python -u -m jpw.eval --ckpt "$CK" --episodes 128 --num-envs 128 --types $t --levels $lv 2>&1 \
-      | grep -E "^EVAL|^ENDED|Error|Traceback" | sed "s/^/PROBE $t levels[$lv] /" | cut -c1-300
+      | grep -E "^EVAL|^ENDED|^TYPES|Error|Traceback" | sed "s/^/$t levels[$lv] /" | cut -c1-400
   done
 done
-echo "##### PROBE-DONE"
+echo "##### DONE"

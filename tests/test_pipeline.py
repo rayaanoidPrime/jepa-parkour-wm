@@ -1,162 +1,172 @@
-"""CPU tests on the point-mass env: every new piece (heightmap, contact head, student actor,
-rollout export, checkpoint load / resume, replay preload) runs end to end."""
+"""End-to-end CPU tests on the real Go1Tiles env (MuJoCo + MuJoCo Playground; skipped if they are not installed):
+env outputs and respawn, domain randomisation, heightmap noise, a tiny training run, checkpoint round trip / resume and
+evaluation."""
+import importlib.util
+
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from jpw import checkpoint, replay, train
-from jpw.agent import Agent
-from jpw.config import build_config
-from jpw.envs import get_spec, make_env
-from jpw.export import export_rollouts, load_rollouts
+HAVE_SIM = importlib.util.find_spec("mujoco") is not None and importlib.util.find_spec("mujoco_playground") is not None
+pytestmark = pytest.mark.skipif(not HAVE_SIM, reason="needs mujoco + mujoco_playground")
 
-FAST = ["train.iters=8", "train.warmup_iters=1", "train.log_every=4", "train.wandb_mode=disabled",
-        "train.replay_capacity=96", "train.collect_steps=8", "env.num_envs=16", "wm.batch=16",
-        "ac.batch=16", "wm.pred_horizon=4", "ac.horizon=4"]
-
-
-def _run(tmp_path, preset, extra=()):
-    args = ["--preset", preset, "--set", *FAST, f"train.out_dir={tmp_path}", *extra,
-            "--run-name", "r"]
-    train.main(args)
-    return tmp_path / "r"
+# a tiny real run: 8 envs, small networks, a few iterations
+FAST = ["train.iters=6", "train.warmup_iters=1", "train.log_every=2", "train.wandb_mode=disabled",
+        "train.replay_capacity=64", "train.collect_steps=4", "train.wm_updates=1", "train.ac_updates=1",
+        "train.ckpt_every=3", "env.num_envs=8", "env.episode_length=20", "wm.batch=8", "ac.batch=8",
+        "wm.pred_horizon=3", "ac.horizon=4", "wm.latent_dim=16", "wm.hidden=32", "wm.depth=1", "ac.hidden=32",
+        "ac.depth=1", "wm.cnn_channels=4"]
 
 
-def _setup(preset, extra=()):
-    cfg = build_config(preset, [*FAST, *extra])
-    env = make_env(cfg.env)
-    st = jax.jit(env.reset)(jax.random.split(jax.random.PRNGKey(0), cfg.env.num_envs))
-    spec = get_spec(st, cfg.env, env.action_size)
-    agent = Agent(cfg, spec)
-    return cfg, env, spec, agent, agent.init(jax.random.PRNGKey(1))
+def _train(tmp_path, extra=(), name="r"):
+    from jpw import train
+
+    train.main(["--preset", "tiles_smoke", "--run-name", name, "--set", *FAST, f"train.out_dir={tmp_path}", *extra])
+    return tmp_path / name
 
 
-def test_specs():
-    _, _, s, _, _ = _setup("dummy")
-    assert (s.obs_dim, s.prop_dim, s.hmap_shape, s.contact_dim) == (6, 6, None, 2)
-    _, _, s, _, _ = _setup("dummy_full")
-    assert (s.obs_dim, s.prop_dim, s.hmap_shape, s.contact_dim) == (6, 4, (8, 8), 2)
+@pytest.fixture(scope="module")
+def env4():
+    from jpw.config import EnvCfg
+    from jpw.envs import make_env
+
+    cfg = EnvCfg(num_envs=4, episode_length=12)
+    return cfg, make_env(cfg)
 
 
-@pytest.mark.parametrize("preset", ["dummy", "dummy_full"])
-def test_train_runs_and_metrics(tmp_path, preset, capfd):
-    _run(tmp_path, preset)
-    assert "[step" in capfd.readouterr().out
+@pytest.fixture(scope="module")
+def run(tmp_path_factory):
+    """One tiny training run shared by the checkpoint / resume / eval tests."""
+    tmp = tmp_path_factory.mktemp("run")
+    return tmp, _train(tmp)
 
 
-def test_wm_metrics_present_and_finite():
-    cfg, env, spec, agent, ts = _setup("dummy_full")
-    rb = replay.init(96, 16, spec)
-    from jpw.collect import make_collect
-    st = jax.jit(env.reset)(jax.random.split(jax.random.PRNGKey(0), 16))
-    collect = make_collect(env, agent, 48, True, True)
-    _, _, _, out = collect(ts, st, jax.random.PRNGKey(2), jnp.zeros(16))
-    rb = replay.add_chunk(rb, {k: v for k, v in out.items() if k in replay.FIELDS})
-    assert rb.hmap.dtype == jnp.bfloat16 and rb.contact.shape == (96, 16, 2)
-    ts, m = jax.jit(agent.update)(ts, rb, jax.random.PRNGKey(3))
-    for k in ("wm/contact", "wm/contact_acc", "wm/contact_event_acc", "wm/student", "ac/imag_contact"):
-        assert k in m and np.isfinite(float(m[k])), k
+def test_env_spec_respawn_and_terminal_info(env4):
+    from jpw import goal_task as gt
+    from jpw.envs import get_obs, get_spec
+
+    cfg, env = env4
+    grid = env.unwrapped._grid
+    st = jax.jit(env.reset)(jax.random.split(jax.random.PRNGKey(0), 4))
+    spec = get_spec(st, env.action_size)
+    assert (spec.obs_dim, spec.act_dim, spec.hmap_shape, spec.contact_dim, spec.aux_dim) == (176, 12, (12, 8), 4, 19)
+    assert get_obs(st.obs).shape == (4, 176)
+    cx, cy = grid.cell_centre(np.asarray(st.info["cell"]))
+    assert np.abs(np.asarray(st.data.qpos[:, :2]) - np.stack([cx, cy], -1)).max() < 0.25  # spawn on the tile centre
+    d = np.asarray(st.info["goal_dist"])
+    assert d.min() >= 2.5 and d.max() <= 3.5
+    f = st.obs["extra"]
+    assert f.shape == (4, gt.GOAL_FEAT_DIM)
+    np.testing.assert_allclose(np.asarray(f[:, 4]), 1.0, atol=1e-6)     # full time left
+    step = jax.jit(env.step)
+    zero = jnp.zeros((4, env.action_size))
+    seen_done = False
+    for _ in range(14):
+        prev = np.asarray(st.info["cell"])
+        st = step(st, zero)
+        if float(st.done.max()) > 0:
+            seen_done = True
+            assert (np.asarray(st.info["ended_cell"]) == prev).all()
+            assert float(st.info["truncation"].min()) > 0               # timeout flag of the finished episode survives
+    assert seen_done and bool(jnp.all(jnp.isfinite(st.reward)))
+    assert float(st.obs["extra"][:, 4].min()) > 0.9                     # time-left feature restarted with the new episode
+    assert float(st.info["contact"].max()) <= 1.0 and st.info["aux"].shape == (4, 19)
 
 
-def test_student_sees_only_proprio():
-    """Changing privileged state must not change the student latent; it must change the encoder's."""
-    cfg, env, spec, agent, ts = _setup("dummy_full")
-    obs = jnp.ones((3, spec.obs_dim))
-    hm = jnp.ones((3, 8, 8))
-    obs2 = obs.at[:, spec.prop_dim:].set(5.0)
-    s1 = agent.policy_latent(ts.wm, obs, hm)
-    s2 = agent.policy_latent(ts.wm, obs2, hm)
-    np.testing.assert_allclose(np.asarray(s1), np.asarray(s2), atol=1e-6)
-    assert not np.allclose(agent.encode(ts.wm, obs, hm), agent.encode(ts.wm, obs2, hm), atol=1e-4)
+def test_curriculum_weights_choose_the_next_tile(env4):
+    cfg, env = env4
+    grid = env.unwrapped._grid
+    st = jax.jit(env.reset)(jax.random.split(jax.random.PRNGKey(1), 4))
+    target = grid.types.index("gap") + 3 * len(grid.types)       # level 3 gap
+    w = jnp.zeros((4, grid.num_cells)).at[:, target].set(1.0)
+    st = st.replace(info={**st.info, "cur_w": w})
+    step = jax.jit(env.step)
+    zero = jnp.zeros((4, env.action_size))
+    for _ in range(14):                                          # past the 12-step episode: every env respawned
+        st = step(st, zero)
+    assert (np.asarray(st.info["cell"]) == target).all()
 
 
-def test_contact_flags_follow_walls():
-    env = make_env(build_config("dummy", []).env)
-    st = env.reset(jax.random.split(jax.random.PRNGKey(0), 8))
-    for _ in range(80):  # push toward +x wall
-        st = env.step(st, jnp.tile(jnp.array([[1.0, 0.0]]), (8, 1)))
-    assert float(st.info["contact"][:, 0].min()) == 1.0 and float(st.info["contact"][:, 1].max()) == 0.0
+def _find(env, attr):
+    w = env
+    while not hasattr(w, attr):
+        w = w.env
+    return getattr(w, attr)
 
 
-def test_export_load_and_preload(tmp_path):
-    cfg, env, spec, agent, ts = _setup("dummy_full")
-    d = str(tmp_path / "data")
-    n = export_rollouts(cfg, spec, agent, ts, d, steps=40, chunk_steps=16, random_policy=True)
-    assert n == 3
-    arrays, spec2 = load_rollouts(d)
-    assert spec2 == spec and arrays["obs"].shape == (40, 16, 6) and arrays["hmap"].shape == (40, 16, 8, 8)
-    rb = replay.from_arrays(arrays, 96, spec)
-    assert int(rb.size) == 40
-    # offline pretrain on the exported data, then continue online
-    _run(tmp_path, "dummy_full", [f"train.init_data={d}", "train.pretrain_updates=2"])
+def test_domain_randomization_varies_per_env():
+    from jpw.config import EnvCfg
+    from jpw.envs import make_env
+
+    env = make_env(EnvCfg(num_envs=4, episode_length=20, domain_randomization=True))
+    model_v = _find(env, "_mjx_model_v")
+    assert model_v.geom_friction.shape[0] == 4 and model_v.actuator_gainprm.shape[0] == 4
+    assert model_v.geom_friction[:, 0, 0].std() > 0 and model_v.actuator_gainprm[:, 0, 0].std() > 0
+    st = jax.jit(env.reset)(jax.random.split(jax.random.PRNGKey(0), 4))
+    st = jax.jit(env.step)(st, jnp.zeros((4, env.action_size)))
+    assert bool(jnp.all(jnp.isfinite(st.reward)))
 
 
-def test_checkpoint_roundtrip_and_resume(tmp_path):
-    cfg, env, spec, agent, ts = _setup("dummy_full")
+def test_heightmap_noise_is_applied_and_optional():
+    from jpw.config import EnvCfg
+    from jpw.envs import make_env
+
+    keys = jax.random.split(jax.random.PRNGKey(0), 8)
+    clean = jax.jit(make_env(EnvCfg(num_envs=8)).reset)(keys).obs["heightmap"]
+    noisy = jax.jit(make_env(EnvCfg(num_envs=8, hmap_noise=0.02)).reset)(keys).obs["heightmap"]
+    diff = np.asarray(noisy - clean)
+    assert 0.005 < diff.std() < 0.06, diff.std()
+
+
+def test_unknown_env_is_rejected():
+    from jpw.config import EnvCfg
+    from jpw.envs import make_env
+
+    with pytest.raises(ValueError, match="unknown env"):
+        make_env(EnvCfg(name="Go1JoystickRoughTerrain"))
+
+
+def test_train_runs_and_logs_finite_metrics(run, capfd):
+    tmp, d = run
+    assert (d / "ckpt_final.pkl").exists() and (d / "ckpt_0000003.pkl").exists()
+    from jpw import checkpoint
+
+    _, _, agent, ts, meta = checkpoint.load(str(d / "ckpt_final.pkl"))
+    assert meta["it"] == 5 and meta["env_steps"] == 6 * 4 * 8
+    assert all(np.isfinite(np.asarray(x)).all() for x in jax.tree_util.tree_leaves(ts))
+
+
+def test_checkpoint_roundtrip_and_resume(run, tmp_path):
+    from jpw import checkpoint, train
+
+    _, d = run
+    cfg, spec, agent, ts, meta = checkpoint.load(str(d / "ckpt_final.pkl"))
     path = str(tmp_path / "c.pkl")
     checkpoint.save(path, cfg, spec, ts, it=7, env_steps=123)
-    cfg2, spec2, agent2, ts2, meta = checkpoint.load(path)
-    assert cfg2 == cfg and spec2 == spec and meta == {"it": 7, "env_steps": 123}
+    cfg2, spec2, _, ts2, meta2 = checkpoint.load(path)
+    assert cfg2 == cfg and spec2 == spec and meta2 == {"it": 7, "env_steps": 123}
     for a, b in zip(jax.tree_util.tree_leaves(ts), jax.tree_util.tree_leaves(ts2)):
         np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
-    # train writes a final ckpt; resuming from it continues past that iteration
-    run = _run(tmp_path, "dummy_full", ["train.ckpt_every=4"])
-    final = run / "ckpt_final.pkl"
-    assert final.exists()
-    _run(tmp_path / "again", "dummy_full", [f"train.resume={final}", "train.iters=12", "train.ckpt_every=4"])
-    _, _, _, _, meta = checkpoint.load(str(tmp_path / "again" / "r" / "ckpt_final.pkl"))
-    assert meta["it"] == 11
-
-
-def test_export_from_checkpoint_uses_policy(tmp_path):
-    cfg, env, spec, agent, ts = _setup("dummy_full")
-    path = str(tmp_path / "c.pkl")
-    checkpoint.save(path, cfg, spec, ts, it=0, env_steps=0)
-    from jpw import export
-    export.main(["--ckpt", path, "--out", str(tmp_path / "d"), "--steps", "16"])
-    arrays, _ = load_rollouts(str(tmp_path / "d"))
-    assert arrays["act"].shape == (16, 16, 2) and np.abs(arrays["act"]).max() <= 1.0
-
-
-def test_spec_mismatch_is_rejected(tmp_path):
-    cfg, env, spec, agent, ts = _setup("dummy_full")
-    path = str(tmp_path / "c.pkl")
-    checkpoint.save(path, cfg, spec, ts, it=0, env_steps=0)
+    # resuming continues past the saved iteration
+    _train(tmp_path / "again", [f"train.resume={d / 'ckpt_final.pkl'}", "train.iters=8", "train.ckpt_every=2"])
+    _, _, _, _, m = checkpoint.load(str(tmp_path / "again" / "r" / "ckpt_final.pkl"))
+    assert m["it"] == 7
     with pytest.raises(ValueError, match="was made for"):
-        _run(tmp_path / "x", "dummy", [f"train.resume={path}"])
+        train._check_spec("checkpoint x", spec, spec.__class__(**{**spec.to_dict(), "hmap_shape": (13, 8)}))
 
 
-def test_eval_runs_on_checkpoint(tmp_path, capsys):
+def test_eval_runs_on_checkpoint(run, capsys):
     from jpw import eval as jeval
 
-    run = _run(tmp_path, "dummy_full", ["train.ckpt_every=4"])
-    res = jeval.main(["--ckpt", str(run / "ckpt_final.pkl"), "--num-envs", "16", "--episodes", "16",
+    _, d = run
+    res = jeval.main(["--ckpt", str(d / "ckpt_final.pkl"), "--num-envs", "8", "--episodes", "8",
                       "--set", "env.episode_length=20"])
-    assert res["episodes"] >= 16 and res["length"] == 20 and np.isfinite(res["return"])
-    assert "EVAL" in capsys.readouterr().out
-
-
-def test_fixed_action_std(tmp_path):
-    cfg, env, spec, agent, ts = _setup("dummy", ["ac.fixed_std=0.1", "ac.ent_coef=0.0"])
-    mean, std = agent.actor.apply(ts.actor, jnp.zeros((3, cfg.wm.latent_dim)))
-    np.testing.assert_allclose(np.asarray(std), 0.1)
-    _run(tmp_path, "dummy", ["ac.fixed_std=0.1", "ac.ent_coef=0.0"])
-
-
-def test_stabilisers_ema_decay_clip(tmp_path):
-    """EMA actor, cosine LR decay, element-wise clip and beta2 run end to end; EMA lags the raw actor."""
-    cfg, env, spec, agent, ts = _setup("dummy", ["ac.ema=0.9", "train.lr_decay_iters=20",
-                                                 "ac.grad_clip_value=0.1", "ac.beta2=0.95"])
-    for a, b in zip(jax.tree_util.tree_leaves(ts.actor), jax.tree_util.tree_leaves(ts.actor_ema)):
-        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))
-    run = _run(tmp_path, "dummy", ["ac.ema=0.9", "train.lr_decay_iters=20", "ac.grad_clip_value=0.1",
-                                   "ac.beta2=0.95", "train.ckpt_every=4"])
-    _, _, agent2, ts2, _ = checkpoint.load(str(run / "ckpt_final.pkl"))
-    diff = max(float(np.max(np.abs(np.asarray(a) - np.asarray(b))))
-               for a, b in zip(jax.tree_util.tree_leaves(ts2.actor), jax.tree_util.tree_leaves(ts2.actor_ema)))
-    assert diff > 0 and np.isfinite(diff)  # the EMA is not just a copy
-    obs = jnp.zeros((2, spec.obs_dim))
-    a_raw = agent2.act(ts2, obs, None, deterministic=True)
-    a_ema = agent2.act(ts2, obs, None, deterministic=True, ema=True)
-    assert a_raw.shape == a_ema.shape == (2, spec.act_dim)
+    out = capsys.readouterr().out
+    assert res["episodes"] >= 8 and res["length"] == 20 and np.isfinite(res["return"])
+    assert "EVAL" in out and "ENDED-BY" in out and "TYPES" in out and "LEVELS" in out
+    assert sum(n for n, _ in res["by_type"].values()) == res["episodes"]
+    # restricting the tile types / levels
+    res = jeval.main(["--ckpt", str(d / "ckpt_final.pkl"), "--num-envs", "8", "--episodes", "8", "--types", "flat",
+                      "--levels", "0", "--set", "env.episode_length=20"])
+    assert res["by_type"]["flat"][0] == res["episodes"]

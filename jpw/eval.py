@@ -4,9 +4,8 @@
   python -m jpw.eval --ckpt ... --types stones gap --levels 0 1        # only some tile types / difficulty levels
   python -m jpw.eval --ckpt ... --set env.domain_randomization=true env.hmap_noise=0.02
 
-Tiles are drawn so that every (type, level) is evaluated equally often (the curriculum weights are ignored). The
-first episode of every env starts from the training prior (env.stones_share etc.), later ones from the uniform draw.
-Evaluation defaults to no domain randomisation and no heightmap noise; pass --set to stress it.
+Tiles are drawn so that every (type, level) is evaluated equally often (the curriculum weights and the training
+prior are ignored), or only the chosen types / levels. Evaluation defaults to no domain randomisation and no heightmap noise; pass --set to stress it.
 
 Prints: EVAL (return, length, final distance to the goal, success = within 0.5 m at the time limit, timeout share),
 ENDED-BY (which termination condition held when episodes ended), TYPES and LEVELS (success per tile type / level
@@ -31,11 +30,7 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
     env = make_env(cfg.env)
     n = cfg.env.num_envs
     key = jax.random.PRNGKey(seed)
-    key, k_env = jax.random.split(key)
-    state = jax.jit(env.reset)(jax.random.split(k_env, n))
-    got = get_spec(state, env.action_size)
-    if got != spec:
-        raise ValueError(f"checkpoint was made for {spec}, but this env produces {got}")
+    key, k_env, k_cell = jax.random.split(key, 3)
     grid = env.unwrapped._grid
     n_cells, nt = grid.num_cells, len(grid.types)
     sel = np.ones((grid.num_levels, nt), np.float32)
@@ -43,8 +38,15 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
         sel *= np.asarray([[t in only_types for t in grid.types]], np.float32)
     if only_levels is not None:
         sel *= np.asarray([[lv in only_levels] for lv in range(grid.num_levels)], np.float32)
-    w = (sel / sel.sum()).reshape(-1)
-    state = state.replace(info={**state.info, "cur_w": jnp.broadcast_to(jnp.asarray(w), (n, n_cells))})
+    w = jnp.asarray((sel / sel.sum()).reshape(-1))
+    # the first episode of every env also starts on a tile drawn from `w` (the reset key carries the tile as a third column)
+    keys = jax.random.split(k_env, n)
+    cells = jax.random.categorical(k_cell, jnp.log(w + 1e-12), shape=(n,)).astype(keys.dtype)
+    state = jax.jit(env.reset)(jnp.concatenate([keys, cells[:, None]], -1))
+    got = get_spec(state, env.action_size)
+    if got != spec:
+        raise ValueError(f"checkpoint was made for {spec}, but this env produces {got}")
+    state = state.replace(info={**state.info, "cur_w": jnp.broadcast_to(w, (n, n_cells))})
 
     @jax.jit
     def step(state, ret, length):

@@ -9,20 +9,20 @@ from jpw import go1_state as gs
 from jpw import goal_task as gt
 from jpw import replay
 from jpw.agent import Agent
-from jpw.config import build_config
+from jpw.config import Config, build_config
 from jpw.spec import Spec
 
 N, T = 8, 24
 
 
 def _spec():
-    return Spec(obs_dim=gs.GOAL_OBS_DIM, prop_dim=48, act_dim=12, hmap_shape=(12, 8), contact_dim=4, aux_dim=19)
+    return Spec(obs_dim=gs.GOAL_OBS_DIM, act_dim=12, hmap_shape=(12, 8), contact_dim=4, aux_dim=19)
 
 
 def _cfg(extra=()):
     return build_config(None, ["wm.latent_dim=16", "wm.hidden=32", "wm.depth=2", "ac.hidden=32", "ac.depth=2",
                                "wm.batch=8", "ac.batch=8", "wm.pred_horizon=3", "ac.horizon=5", "wm.cnn_channels=4",
-                               "wm.decode_state=true", "ac.grounded=true", "ac.fixed_std=0.1", "ac.ent_coef=0.0",
+                               "ac.fixed_std=0.1", "ac.ent_coef=0.0",
                                "train.wm_updates=2", "train.ac_updates=2", "train.lr_decay_iters=50",
                                "ac.grad_clip_value=0.1", "ac.beta2=0.95", "ac.ema=0.99", *extra])
 
@@ -31,7 +31,7 @@ def _agent(cfg=None):
     spec = _spec()
     agent = Agent(cfg or _cfg(), spec)
     ground = lambda x, y: 0.1 * jnp.sin(x)  # a bumpy test terrain
-    agent.task = gt.GoalReward(np.zeros(12), -np.ones(12), np.ones(12), ground, pit_z=-5.0, lane_half=50.0)
+    agent.task = gt.GoalReward(np.zeros(12), -np.ones(12), np.ones(12), ground, pit_z=-5.0)
 
     def hm_fn(pos, yaw):  # heightmap of the bumpy terrain at the pose, same layout as the real one
         gx, gy = np.meshgrid(np.linspace(-0.2, 1.2, 12), np.linspace(-0.5, 0.5, 8), indexing="ij")
@@ -55,24 +55,26 @@ def _buffer(spec, seed=0):
     aux[..., :3] = np.stack([rng.uniform(0, 2, (T, N)), rng.uniform(-0.5, 0.5, (T, N)), np.full((T, N), 0.35)], -1)
     aux[..., 3], aux[..., 6] = np.cos(yaw / 2), np.sin(yaw / 2)
     aux[..., 9:19:3] = rng.uniform(0, 0.05, (T, N, 4))
-    rb = replay.add(rb, jnp.asarray(obs), jnp.asarray(rng.uniform(-1, 1, (T, N, 12)), jnp.float32),
-                    jnp.zeros((T, N)), jnp.zeros((T, N)), jnp.zeros((T, N)),
-                    jnp.asarray(rng.normal(size=(T, N, 12, 8)) * 0.05, jnp.float32),
-                    jnp.asarray((rng.uniform(size=(T, N, 4)) > 0.5), jnp.float32), jnp.asarray(aux))
-    return rb
+    return replay.add(rb, jnp.asarray(obs), jnp.asarray(rng.uniform(-1, 1, (T, N, 12)), jnp.float32),
+                      jnp.zeros((T, N)), jnp.zeros((T, N)), jnp.zeros((T, N)),
+                      jnp.asarray(rng.normal(size=(T, N, 12, 8)) * 0.05, jnp.float32),
+                      jnp.asarray((rng.uniform(size=(T, N, 4)) > 0.5), jnp.float32), jnp.asarray(aux))
 
 
-def test_grounded_update_is_finite_and_trains_the_actor():
+def _moved(a, b):
+    return max(float(np.max(np.abs(np.asarray(x) - np.asarray(y))))
+               for x, y in zip(jax.tree_util.tree_leaves(a), jax.tree_util.tree_leaves(b)))
+
+
+def test_update_is_finite_and_trains_the_actor():
     agent, spec = _agent()
     ts = agent.init(jax.random.PRNGKey(0))
-    rb = _buffer(spec)
-    ts2, m = jax.jit(agent.update)(ts, rb, jax.random.PRNGKey(1))
-    for k in ("wm/loss", "wm/phys", "ac/actor_loss", "ac/imag_return", "ac/actor_grad_norm", "wm/contact"):
+    ts2, m = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(1))
+    for k in ("wm/loss", "wm/phys", "ac/actor_loss", "ac/imag_return", "ac/actor_grad_norm", "wm/contact",
+              "wm/contact_acc", "wm/contact_event_acc", "ac/imag_contact"):
         assert k in m and np.isfinite(float(m[k])), k
     assert float(m["ac/actor_grad_norm"]) > 0
-    moved = max(float(np.max(np.abs(np.asarray(a) - np.asarray(b))))
-                for a, b in zip(jax.tree_util.tree_leaves(ts.actor), jax.tree_util.tree_leaves(ts2.actor)))
-    assert moved > 0
+    assert _moved(ts.actor, ts2.actor) > 0
 
 
 def test_actor_input_has_goal_and_terrain_features():
@@ -89,32 +91,28 @@ def test_actor_input_has_goal_and_terrain_features():
 
 
 def test_dynamics_step_depends_on_the_terrain_features():
-    agent, spec = _agent()
-    ts = agent.init(jax.random.PRNGKey(0))
     from jpw.models import WorldModel
 
+    agent, spec = _agent()
+    ts = agent.init(jax.random.PRNGKey(0))
     z, a = jnp.ones((2, 16)), jnp.zeros((2, 12))
-    s0 = agent.wm.apply(ts.wm, z, a, jnp.zeros((2, 96)), method=WorldModel.step)
-    s1 = agent.wm.apply(ts.wm, z, a, jnp.ones((2, 96)) * 0.5, method=WorldModel.step)
-    # zero-initialised? the dynamics output layer is not, so the two must differ once trained; at init allow tiny
+    step = lambda params, tf: agent.wm.apply(params, z, a, tf, method=WorldModel.step)
+    # the output layer is not zero-initialised, so the terrain input matters already at init; check after training too
+    assert float(jnp.abs(step(ts.wm, jnp.zeros((2, 96))) - step(ts.wm, jnp.ones((2, 96)) * 0.5)).max()) > 0
     ts2, _ = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(2))
-    t0 = agent.wm.apply(ts2.wm, z, a, jnp.zeros((2, 96)), method=WorldModel.step)
-    t1 = agent.wm.apply(ts2.wm, z, a, jnp.ones((2, 96)) * 0.5, method=WorldModel.step)
-    assert float(jnp.abs(t0 - t1).max()) > 0 or float(jnp.abs(s0 - s1).max()) > 0
+    assert float(jnp.abs(step(ts2.wm, jnp.zeros((2, 96))) - step(ts2.wm, jnp.ones((2, 96)) * 0.5)).max()) > 0
 
 
 def test_pose_gradient_reaches_the_actor_through_the_heightmap():
     """The return must depend on the action through (action -> velocity -> pose -> terrain lookup)."""
     agent, spec = _agent()
     ts = agent.init(jax.random.PRNGKey(0))
-    rb = _buffer(spec)
-    b = replay.sample(rb, jax.random.PRNGKey(3), 8, 1)
+    b = replay.sample(_buffer(spec), jax.random.PRNGKey(3), 8, 1)
     obs0, aux0, hm0 = b["obs"][:, 0], b["aux"][:, 0], b["hmap"][:, 0]
     z0 = agent.encode(ts.wm, obs0, hm0)
 
     def f(actor_params):
-        zs, zl, rs, cs, lp, pc = agent._rollout_grounded(ts, actor_params, z0, obs0, aux0,
-                                                         jax.random.split(jax.random.PRNGKey(4), 5))
+        _, _, rs, _, _, _ = agent._rollout(ts, actor_params, z0, obs0, aux0, jax.random.split(jax.random.PRNGKey(4), 5))
         return rs.sum()
 
     g = jax.grad(f)(ts.actor)
@@ -122,12 +120,11 @@ def test_pose_gradient_reaches_the_actor_through_the_heightmap():
     assert np.isfinite(gn) and gn > 0
 
 
-def test_grounded_requires_decoder_and_goal_obs():
-    with pytest.raises(ValueError):
-        Agent(build_config(None, ["ac.grounded=true"]), _spec())
-    bad = Spec(obs_dim=171, prop_dim=48, act_dim=12, hmap_shape=(12, 8), contact_dim=4, aux_dim=19)
-    with pytest.raises(ValueError):
-        Agent(_cfg(), bad)
+def test_agent_rejects_envs_that_are_not_go1_tiles():
+    with pytest.raises(ValueError, match="Go1Tiles observation"):
+        Agent(_cfg(), Spec(obs_dim=171, act_dim=12, hmap_shape=(12, 8), contact_dim=4, aux_dim=19))
+    with pytest.raises(ValueError, match="contact"):
+        Agent(_cfg(), Spec(obs_dim=gs.GOAL_OBS_DIM, act_dim=12, hmap_shape=(12, 8), contact_dim=0, aux_dim=19))
 
 
 def test_tile_bounds_enter_the_soft_termination():
@@ -137,28 +134,40 @@ def test_tile_bounds_enter_the_soft_termination():
     inside = rw.soft_termination(jnp.asarray([[5.0, 4.0, 0.3]]), g, tile_xy=tile)
     outside = rw.soft_termination(jnp.asarray([[8.5, 4.0, 0.3]]), g, tile_xy=tile)
     assert float(inside[0]) < 0.01 and float(outside[0]) > 0.99
-    c = gt.tile_centre(jnp.asarray([[17.0, 3.0]]), 8.0)
-    np.testing.assert_allclose(np.asarray(c), [[20.0, 4.0]])
 
 
-def test_clip_cot_clips_outliers_relative_to_the_median():
-    from jpw.agent import clip_cot
-
-    w = jnp.ones((6, 3)).at[0].set(1000.0)           # one sample receives a huge cotangent
-    g = jax.grad(lambda x: jnp.sum(clip_cot(x, 3.0) * w))(jnp.zeros((6, 3)))
-    n = np.linalg.norm(np.asarray(g), axis=-1)
-    assert n[0] <= 3.0 * np.median(np.linalg.norm(np.asarray(w), axis=-1)) + 1e-4 and n[0] < 1000 * 1.74
-    np.testing.assert_allclose(n[1:], np.sqrt(3.0), rtol=1e-5)   # the rest is untouched
-    np.testing.assert_allclose(np.asarray(clip_cot(w, 3.0)), np.asarray(w))  # forward is the identity
-
-
-@pytest.mark.parametrize("extra", [("ac.cot_clip=3.0",), ("ac.pods_delta=0.05", "ac.pods_steps=3", "ac.pods_batch=64"),
-                                   ("ac.cot_clip=3.0", "ac.pods_delta=0.05", "ac.pods_steps=3", "ac.pods_batch=64")])
-def test_nabla_mimic_options_train_the_actor(extra):
-    agent, spec = _agent(_cfg(extra))
+def test_fixed_action_std():
+    agent, spec = _agent()
     ts = agent.init(jax.random.PRNGKey(0))
-    ts2, m = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(1))
-    assert np.isfinite(float(m["ac/actor_grad_norm"])) and float(m["ac/actor_grad_norm"]) > 0
-    moved = max(float(np.max(np.abs(np.asarray(a) - np.asarray(b))))
-                for a, b in zip(jax.tree_util.tree_leaves(ts.actor), jax.tree_util.tree_leaves(ts2.actor)))
-    assert moved > 0 and all(np.isfinite(np.asarray(x)).all() for x in jax.tree_util.tree_leaves(ts2.actor))
+    _, std = agent.actor.apply(ts.actor, jnp.zeros((3, 16 + agent.ext_dim)))
+    np.testing.assert_allclose(np.asarray(std), 0.1)
+
+
+def test_stabilisers_ema_decay_clip_run_and_the_ema_lags():
+    """EMA actor, cosine LR decay, element-wise clip and beta2 run in the update; the EMA is not a copy."""
+    agent, spec = _agent()
+    ts = agent.init(jax.random.PRNGKey(0))
+    assert _moved(ts.actor, ts.actor_ema) == 0
+    update = jax.jit(agent.update)
+    rb = _buffer(spec)
+    for i in range(3):
+        ts, m = update(ts, rb, jax.random.PRNGKey(10 + i))
+    assert np.isfinite(float(m["ac/actor_loss"]))
+    diff = _moved(ts.actor, ts.actor_ema)
+    assert diff > 0 and np.isfinite(diff)
+    obs, hm = jnp.zeros((2, spec.obs_dim)), jnp.zeros((2, 12, 8))
+    a_raw = agent.act(ts, obs, None, hm, deterministic=True)
+    a_ema = agent.act(ts, obs, None, hm, deterministic=True, ema=True)
+    assert a_raw.shape == a_ema.shape == (2, 12)
+
+
+def test_checkpoint_configs_from_earlier_versions_still_load():
+    """Config / Spec dicts with keys that no longer exist (removed options) are accepted and the rest is kept."""
+    d = _cfg().to_dict()
+    d["ac"]["asymmetric"], d["wm"]["student_coef"], d["env"]["goal_task"] = False, 1.0, True
+    d["train"]["init_data"] = ""
+    cfg = Config.from_dict(d)
+    assert cfg == _cfg()
+    s = _spec().to_dict()
+    s["prop_dim"] = 48
+    assert Spec.from_dict(s) == _spec()

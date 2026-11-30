@@ -24,7 +24,7 @@ def test_grid_shape_ranges_and_tile_layout(grid):
     assert np.isfinite(grid.elev).all()
     x, y = grid.cell_centre(np.arange(grid.num_cells))
     assert x.min() == tg.TILE / 2 and y.max() == (tg.NUM_LEVELS - 1) * tg.TILE + tg.TILE / 2
-    assert abs(grid.prior().sum() - 1) < 1e-9 and len(grid.group()) == grid.num_cells
+    assert abs(grid.prior().sum() - 1) < 1e-9
 
 
 @pytest.mark.parametrize("kind", ["stairs_down", "stairs_up", "slope_down", "slope_up", "flat", "boxes", "stones",
@@ -78,3 +78,20 @@ def test_terrain_field_matches_the_array_and_heightmap_is_flat_on_flat_ground(gr
     # the qpos-based version agrees
     q = jnp.concatenate([pos, jnp.asarray([[1.0, 0, 0, 0]])], -1)
     np.testing.assert_allclose(np.asarray(f.heightmap_fn()(q)), np.asarray(hm), atol=1e-6)
+
+
+def test_pit_scale_makes_pits_shallow_and_stones_share_overrides_the_prior():
+    rng = np.random.default_rng(0)
+    for kind in ("stones", "gap"):
+        deep, shallow = tg.make_tile(kind, 0.9, rng).min(), tg.make_tile(kind, 0.9, rng, pit=0.2).min()
+        assert deep < -0.7 and -0.35 < shallow < -0.1, (kind, deep, shallow)
+    i = tg.TYPES.index("stones")
+    base = tg.TerrainGrid.__new__(tg.TerrainGrid)
+    base.types, base.stones_share = tg.TYPES, 0.0
+    p0 = base.prior()
+    assert abs(p0[i] - 0.25) < 1e-9 and abs(p0.sum() - 1) < 1e-9
+    base.stones_share = 0.05
+    p1 = base.prior()
+    assert abs(p1[i] - 0.05) < 1e-9 and abs(p1.sum() - 1) < 1e-9
+    others = np.delete(np.arange(len(tg.TYPES)), i)
+    np.testing.assert_allclose(p1[others] / p1[others].sum(), p0[others] / p0[others].sum())  # relative shares kept
