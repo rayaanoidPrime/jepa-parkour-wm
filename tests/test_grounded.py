@@ -171,3 +171,17 @@ def test_checkpoint_configs_from_earlier_versions_still_load():
     s = _spec().to_dict()
     s["prop_dim"] = 48
     assert Spec.from_dict(s) == _spec()
+
+
+def test_nan_guard_skips_an_update_on_poisoned_data():
+    agent, spec = _agent()
+    ts = agent.init(jax.random.PRNGKey(0))
+    rb = _buffer(spec)
+    rb = rb.replace(obs=rb.obs.at[:, :].set(jnp.nan))                  # every sampled row is non-finite
+    ts2, m = jax.jit(agent.update)(ts, rb, jax.random.PRNGKey(1))
+    assert float(m["train/skipped"]) == 1.0
+    for a, b in zip(jax.tree_util.tree_leaves(ts), jax.tree_util.tree_leaves(ts2)):
+        np.testing.assert_array_equal(np.asarray(a), np.asarray(b))       # train state untouched, still finite
+    assert all(np.isfinite(float(v)) for v in m.values())
+    _, m_ok = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(1))
+    assert float(m_ok["train/skipped"]) == 0.0

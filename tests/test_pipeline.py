@@ -74,6 +74,17 @@ def test_env_spec_respawn_and_terminal_info(env4):
     assert float(st.info["contact"].max()) <= 1.0 and st.info["aux"].shape == (4, 19)
 
 
+def test_non_finite_state_ends_the_episode_and_respawns_finite(env4):
+    cfg, env = env4
+    st = jax.jit(env.reset)(jax.random.split(jax.random.PRNGKey(2), 4))
+    bad = st.data.replace(qpos=st.data.qpos.at[0, 2].set(jnp.nan))      # env 0 blows up
+    st = st.replace(data=bad)
+    st = jax.jit(env.step)(st, jnp.zeros((4, env.action_size)))
+    assert float(st.done[0]) > 0 and float(st.done[1:].max()) == 0
+    assert bool(jnp.all(jnp.isfinite(st.data.qpos))) and bool(jnp.all(jnp.isfinite(st.obs["state"])))
+    assert float(st.reward[0]) == 0.0 and float(st.info["goal_dist"][0]) == 99.0
+
+
 def test_curriculum_weights_choose_the_next_tile(env4):
     cfg, env = env4
     grid = env.unwrapped._grid

@@ -153,16 +153,19 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
             r, _, _ = self._goal_reward.reward(
                 gs.reward_inputs(phys0), gs.reward_inputs(phys1), pos, yaw, goal[:2], goal[2], t_left,
                 action, a_prev, contact, tile_xy=tile)
+            finite = jnp.all(jnp.isfinite(out.data.qpos)) & jnp.all(jnp.isfinite(out.data.qvel))
+            r = jnp.where(finite, r, 0.0)
             g_z = gs.split(phys1)["gravity"][2]
             hb = pos[2] - field.height(pos[0], pos[1])
             out_tile = jnp.any(jnp.abs(pos[:2] - tile) > tg.TILE / 2 - 0.05)
             tilt = -g_z < jnp.cos(self._goal_reward.term_angle)
             belly = hb < self._goal_reward.term_height
-            fell = pos[2] < FALL_Z
+            fell = (pos[2] < FALL_Z) | ~finite   # a non-finite state (simulator blow-up) ends the episode like a fall
             bad = tilt | belly | fell | out_tile
             out.info["why"] = jnp.stack([tilt, belly, fell, out_tile, out.done > 0]).astype(jnp.float32)
             done = jnp.maximum(out.done, bad.astype(out.done.dtype))
-            out.info["goal_dist"] = jnp.sqrt(jnp.sum((goal[:2] - pos[:2]) ** 2) + 1e-8)
+            gd = jnp.sqrt(jnp.sum((goal[:2] - pos[:2]) ** 2) + 1e-8)
+            out.info["goal_dist"] = jnp.where(finite, gd, 99.0)
             return out.replace(reward=r, done=done)
 
     return TilesJoystick(), grid

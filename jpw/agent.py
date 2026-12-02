@@ -350,7 +350,13 @@ class Agent:
             b = replay.sample(rb, k_s, ac_batch, 1)
             return self.ac_update(ts, b["obs"][:, 0], k_i, b["hmap"][:, 0], b["aux"][:, 0])
 
-        ts, wm_m = jax.lax.scan(wm_body, ts, jax.random.split(k_wm, t.wm_updates))
-        ts, ac_m = jax.lax.scan(ac_body, ts, jax.random.split(k_ac, t.ac_updates))
+        new, wm_m = jax.lax.scan(wm_body, ts, jax.random.split(k_wm, t.wm_updates))
+        new, ac_m = jax.lax.scan(ac_body, new, jax.random.split(k_ac, t.ac_updates))
         metrics = jax.tree_util.tree_map(jnp.mean, {**wm_m, **ac_m})
+        # NaN guard: if this iteration's updates left any non-finite parameter, keep the previous train state
+        ok = jnp.all(jnp.stack([jnp.all(jnp.isfinite(x)) for x in
+                                jax.tree_util.tree_leaves((new.wm, new.actor, new.critic, new.ret_scale))]))
+        ts = jax.tree_util.tree_map(lambda n, o: jnp.where(ok, n, o), new, ts)
+        metrics = {k: jnp.where(ok, v, 0.0) for k, v in metrics.items()}
+        metrics["train/skipped"] = 1.0 - ok.astype(jnp.float32)
         return ts, metrics
