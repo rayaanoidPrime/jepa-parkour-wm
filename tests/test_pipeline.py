@@ -163,9 +163,13 @@ def test_eval_runs_on_checkpoint(run, capsys):
     res = jeval.main(["--ckpt", str(d / "ckpt_final.pkl"), "--num-envs", "8", "--episodes", "8",
                       "--set", "env.episode_length=20"])
     out = capsys.readouterr().out
-    assert res["episodes"] >= 8 and res["length"] == 20 and np.isfinite(res["return"])
+    assert res["episodes"] == 8 and res["length"] == 20 and np.isfinite(res["return"])
     assert "EVAL" in out and "ENDED-BY" in out and "TYPES" in out and "LEVELS" in out
     assert sum(n for n, _ in res["by_type"].values()) == res["episodes"]
+    # every env plays exactly one episode per round: 16 episodes on 8 envs = two rounds, none counted twice
+    res2 = jeval.main(["--ckpt", str(d / "ckpt_final.pkl"), "--num-envs", "8", "--episodes", "16",
+                       "--set", "env.episode_length=20"])
+    assert res2["episodes"] == 16
     # restricting the tile types / levels
     res = jeval.main(["--ckpt", str(d / "ckpt_final.pkl"), "--num-envs", "8", "--episodes", "8", "--types", "flat",
                       "--levels", "0", "--set", "env.episode_length=20"])

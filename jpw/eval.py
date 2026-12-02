@@ -4,6 +4,10 @@
   python -m jpw.eval --ckpt ... --types stones gap --levels 0 1        # only some tile types / difficulty levels
   python -m jpw.eval --ckpt ... --set env.domain_randomization=true env.hmap_noise=0.02
 
+Every env plays exactly ONE full episode per round (rounds = ceil(episodes / num_envs)); later episodes of an env
+are not counted. (Counting episodes as they finish is biased: early failures respawn and fail again, so the first
+`episodes` finished episodes are mostly short failures and successes, which need the full time limit, never get counted.)
+
 Tiles are drawn so that every (type, level) is evaluated equally often (the curriculum weights and the training
 prior are ignored), or only the chosen types / levels. Evaluation defaults to no domain randomisation and no heightmap noise; pass --set to stress it.
 
@@ -29,8 +33,6 @@ WHY = ("tilt", "belly", "fell", "left_tile", "base_done")
 def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None, only_levels=None) -> dict:
     env = make_env(cfg.env)
     n = cfg.env.num_envs
-    key = jax.random.PRNGKey(seed)
-    key, k_env, k_cell = jax.random.split(key, 3)
     grid = env.unwrapped._grid
     n_cells, nt = grid.num_cells, len(grid.types)
     sel = np.ones((grid.num_levels, nt), np.float32)
@@ -39,20 +41,13 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
     if only_levels is not None:
         sel *= np.asarray([[lv in only_levels] for lv in range(grid.num_levels)], np.float32)
     w = jnp.asarray((sel / sel.sum()).reshape(-1))
-    # the first episode of every env also starts on a tile drawn from `w` (the reset key carries the tile as a third column)
-    keys = jax.random.split(k_env, n)
-    cells = jax.random.categorical(k_cell, jnp.log(w + 1e-12), shape=(n,)).astype(keys.dtype)
-    state = jax.jit(env.reset)(jnp.concatenate([keys, cells[:, None]], -1))
-    got = get_spec(state, env.action_size)
-    if got != spec:
-        raise ValueError(f"checkpoint was made for {spec}, but this env produces {got}")
-    state = state.replace(info={**state.info, "cur_w": jnp.broadcast_to(w, (n, n_cells))})
+    reset = jax.jit(env.reset)
 
     @jax.jit
-    def step(ts, state, ret, length):  # ts is an argument, not a closure constant (82 MB of weights baked into the program)
+    def step(ts, state, ret, length, alive):  # ts is an argument, not a closure constant
         a = agent.act(ts, get_obs(state.obs), None, get_hmap(state.obs), deterministic=True, ema=cfg.ac.ema > 0)
         nxt = env.step(state, a)
-        done = nxt.done > 0
+        done = (nxt.done > 0) & alive                 # only an env's first episode of the round counts
         ret = ret + nxt.reward
         length = length + 1
         gd, trunc = nxt.info["goal_dist"], nxt.info["truncation"] > 0  # success = reached (< 0.5 m) at the time limit
@@ -62,19 +57,29 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
         why = jnp.sum(nxt.info["why"] * done[:, None].astype(jnp.float32), 0)
         cell_n = jnp.zeros(n_cells).at[nxt.info["ended_cell"]].add(done.astype(jnp.float32))
         cell_s = jnp.zeros(n_cells).at[nxt.info["ended_cell"]].add(ok.astype(jnp.float32))
-        return (nxt, jnp.where(done, 0.0, ret), jnp.where(done, 0, length)), stats, cell_n, cell_s, why
+        return (nxt, ret, length, alive & ~done), stats, cell_n, cell_s, why
 
     cell_n, cell_s, why_tot, tot = np.zeros(n_cells), np.zeros(n_cells), np.zeros(5), np.zeros(6)
-    carry = (state, jnp.zeros(n), jnp.zeros(n, jnp.int32))
-    max_steps = cfg.env.episode_length * (-(-episodes // n) + 1)
-    for _ in range(max_steps):
-        carry, stats, c_n, c_s, why = step(ts, *carry)
-        tot += np.asarray(stats)
-        cell_n += np.asarray(c_n)
-        cell_s += np.asarray(c_s)
-        why_tot += np.asarray(why)
-        if tot[2] >= episodes:
-            break
+    key = jax.random.PRNGKey(seed)
+    for _ in range(-(-episodes // n)):
+        key, k_env, k_cell = jax.random.split(key, 3)
+        # the first episode of every env starts on a tile drawn from `w` (the reset key carries the tile as a third column)
+        keys = jax.random.split(k_env, n)
+        cells = jax.random.categorical(k_cell, jnp.log(w + 1e-12), shape=(n,)).astype(keys.dtype)
+        state = reset(jnp.concatenate([keys, cells[:, None]], -1))
+        got = get_spec(state, env.action_size)
+        if got != spec:
+            raise ValueError(f"checkpoint was made for {spec}, but this env produces {got}")
+        state = state.replace(info={**state.info, "cur_w": jnp.broadcast_to(w, (n, n_cells))})
+        carry = (state, jnp.zeros(n), jnp.zeros(n, jnp.int32), jnp.ones(n, bool))
+        for _ in range(cfg.env.episode_length + 1):   # every episode ends by the time limit
+            carry, stats, c_n, c_s, why = step(ts, *carry)
+            tot += np.asarray(stats)
+            cell_n += np.asarray(c_n)
+            cell_s += np.asarray(c_s)
+            why_tot += np.asarray(why)
+            if not bool(carry[3].any()):
+                break
     ret, length, count, dist, success, n_trunc = tot
     c = max(count, 1)
     by_type = {name: (float(cell_n.reshape(-1, nt)[:, j].sum()), float(cell_s.reshape(-1, nt)[:, j].sum()))
