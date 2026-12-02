@@ -49,7 +49,7 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
     state = state.replace(info={**state.info, "cur_w": jnp.broadcast_to(w, (n, n_cells))})
 
     @jax.jit
-    def step(state, ret, length):
+    def step(ts, state, ret, length):  # ts is an argument, not a closure constant (82 MB of weights baked into the program)
         a = agent.act(ts, get_obs(state.obs), None, get_hmap(state.obs), deterministic=True, ema=cfg.ac.ema > 0)
         nxt = env.step(state, a)
         done = nxt.done > 0
@@ -68,7 +68,7 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
     carry = (state, jnp.zeros(n), jnp.zeros(n, jnp.int32))
     max_steps = cfg.env.episode_length * (-(-episodes // n) + 1)
     for _ in range(max_steps):
-        carry, stats, c_n, c_s, why = step(*carry)
+        carry, stats, c_n, c_s, why = step(ts, *carry)
         tot += np.asarray(stats)
         cell_n += np.asarray(c_n)
         cell_s += np.asarray(c_s)
