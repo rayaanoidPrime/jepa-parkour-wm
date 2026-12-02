@@ -311,6 +311,33 @@ per-type counts are 14-35 (stones 73-90): treat differences below ~20 points as 
   here (a 1500-iteration arm needs ~80 min), which is why the comparison was cut to 500 iterations.
 - **Open:** repeat on the faster `tiles` preset or run 3000+ iterations; neither was done.
 
+### 17. Big run `tiles-long` (job 7148), the evaluation bug, and late-training degradation
+- **EVALUATION BUG (fixed in commit 415516a, present in every evaluation before it).** `jpw.eval` counted episodes as
+  they finished and stopped at `--episodes`. Early failures respawn and fail again, so the first `episodes` finished
+  episodes were dominated by short failures, and successes (which need the full 400 steps) were never counted whenever the
+  number of early failures reached `--episodes` (typical with `--episodes == --num-envs`). Signature: 0% success on every
+  type, no timeouts, mean length 50-110. Now every env plays exactly one full episode per round. **All evaluation numbers
+  reported in sections 11-16 and in earlier messages were biased downward (some to 0%) and should be disregarded**,
+  including the stones / gap probes, the t1-t4 and nb/tn/sp arm evaluations and the "GPU vs CPU" artifact (the CPU
+  rechecks only looked right because they used 32 envs / 64 episodes). Training-curve comparisons (episode return, reward
+  per step, imagined return) never used this loop and still stand. GPU physics, actor numerics, autotuning and memory
+  preallocation were all tested and are not the cause.
+- **Run:** `--preset tiles` (pit_scale 0.2, stones_share 0.05), 2 GPUs, 2048 envs, 20000 iterations, 4 h 17 min,
+  W&B run uovom97z. Training went NaN at iteration ~17200 (abruptly, no warning in the logged losses or gradient norms);
+  cause not found. Fix added (commit 5059a42): a non-finite simulator state ends the episode (zero reward, clean respawn),
+  and an update that leaves non-finite parameters is skipped (`train/skipped`).
+- **Corrected evaluation of the saved checkpoints (512 episodes, uniform tiles):** success 75% @2000, 77% @6000,
+  46% @10000, 54% @14000, 43% @16000. By type @6000: flat/slopes 100%, stairs down 83%, stairs up 84%, boxes 92%,
+  rough 79%, climb down 76%, gap 58%, climb up 43%, stones 2%. @16000: stairs up 12%, boxes 20%, rough 23%, climb up 7%.
+- **Late-training degradation is real, not an evaluation artifact.** Training curves agree: the curriculum's mean
+  training success peaks at ~0.71 (iteration 4000) and falls to ~0.19 by 17000; imagined return falls 72 -> 52; the
+  termination rate rises from ~0.002 to ~0.012 per step, while the world-model loss keeps improving (5.9 -> 4.9) and the
+  mean curriculum level stays ~2-4. Most likely cause (untested): as the dynamics model sharpens, gradients through it get
+  harder to use (the problem NablaMimic's per-sample clipping targets). The best checkpoints are early (2000-6000).
+- **Not done / open:** the cause of the degradation (candidates: actor lr / decay, per-sample gradient clipping
+  (`cot_clip` was removed in the cleanup, see tag pre-cleanup), world-model update ratio); the NaN cause; stones remain
+  ~0-2% even with the unbiased evaluation.
+
 ## Status and what is left
 
 **Done and tested:** everything in the code map, including the grounded goal agent (terrain-conditioned dynamics, actor /
