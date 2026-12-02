@@ -69,6 +69,9 @@ class ACCfg:
     # grad_clip_value > 0: element-wise gradient clip after the global-norm clip (0.1 in SuperMimic).
     ema: float = 0.0
     grad_clip_value: float = 0.0
+    # cot_clip = kappa > 0: per-sample clip of the action cotangent to kappa x the batch median norm inside the backward
+    # pass through the imagined rollout (NablaMimic, kappa = 3). 0 = off.
+    cot_clip: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)
     grad_clip: float = 1.0
 
