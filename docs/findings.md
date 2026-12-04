@@ -427,6 +427,43 @@ per-type counts are 14-35 (stones 73-90): treat differences below ~20 points as 
   reproducible (simulator nondeterminism), but world-model losses at matched steps agree within about 1-3%.
 
 
+### 19. What comparable systems use, from their code (read via web-fetch summaries, not verbatim; details unverified)
+
+Papers and code: TGI 2611.41771 ([code](https://github.com/leggedrobotics/terrain-grounded-imagination)), SuperMimic 2610.28480
+([code](https://github.com/HybridRobotics/supermimic)), TrustMimic 2611.27648 ([code](https://github.com/XZDang13/trustmimic)),
+RWM-U 2504.16680 ([lite code](https://github.com/leggedrobotics/robotic_world_model_lite)), CMPO 2610.14564
+([code](https://github.com/song-wx/CMPO)), PWM 2407.02466 ([code](https://github.com/imgeorgiev/PWM)), the LeJEPA family
+(LeJEPA 2511.08544, LeWorldModel 2603.19312, 2605.26379, LeWAM 2610.12818, H-JEPA 2610.06805, 2610.03137, 2611.25415,
+2609.04264). No public code found for AME-2 (2601.08485), DELTA (2608.22033) or DynaMimic (2611.32944).
+
+| | TGI (ANYmal goals) | SuperMimic | ours |
+|---|---|---|---|
+| world model | MLP 3x1024 on physical state, Muon; predicts state increment + contacts; terrain is not learned (differentiable queries) | MLP 3x2048, deterministic, physical state | JEPA latent + exact-state decoder |
+| train window / imagination | 8 / 32 | 8 / 32 | 8 / 32 |
+| replay | 200 steps per env, 4096 envs, update-to-data 0.4, model-only first 300 iterations | 1000 steps per env, 4096 envs, trained alongside the policy | 2000 steps per env, 2048 envs (about 1000 iterations of old policies) |
+| imagination action noise | 0.2 (collection 0.1) | none (collection 0.1) | 0.1 in both |
+| terrain input | foothold scan: 4 feet x (2 coordinates + 5x5 patch at 0.05 m); no CNN | none (flat motion tracking) | 12x8 grid at about 0.13 m, CNN |
+| policy optimiser | analytic return gradients, lr 2e-4 (Muon), grad clip 1.0, EMA 0.995 | analytic, lr 2e-4, Adam beta2 0.95, element-wise clip 0.1 | analytic, same stabilisers as SuperMimic |
+| observation noise | heavy (joint velocity 1.5, linear velocity 0.15, scan 0.1) | n/a | heightmap 0.01 + domain randomisation |
+
+- **Anti-exploitation devices found:** TGI cuts the return gradient at touchdowns on unsupported footing (model error there
+  about 6x higher; removing the cut raised falls from 1.0% to 2.6%) and bootstraps from the critic with a likelihood-ratio
+  term; TrustMimic caps each rollout's action-gradient norm at 10x the median (we tried 3x) and resets starts at the
+  hardest 5% of model-ranked states; PWM and CMPO take the minimum over several critics; RWM-U subtracts ensemble
+  disagreement (its public code does not show the penalty applied; the variance is multiplied by the step time).
+  None of them reports late-training collapse or tests the model-side fixes we ran.
+- **Stones:** TGI 77.7% (Newton) / 69.2% (PhysX), AME-2 and DELTA (model-free PPO, attention map encoders) 98-99.5% on
+  stepping stones. Our 12x8 grid at about 0.13 m spacing probably cannot resolve our 0.05-0.17 m gaps (an inference, not
+  tested).
+- **JEPA papers:** all are offline pixel-input planners (CEM or gradient descent) trained with one-step teacher-forced
+  losses; SIGReg (LeWorldModel: weight 0.09, 17 knots, 1024 projections) replaces the EMA target; none trains a policy
+  through the model, uses noise injection, or targets legged locomotion. 2610.03137 (inverse-dynamics loss) and
+  2611.25415 (on-policy one-step fine-tuning) address "the model ignores actions / gets stuck".
+
+**Candidate tests if the long run (`long1`, `armB` settings) degrades after about 9,000 iterations, in order:**
+(1) replay capacity 200-500 steps per env; (2) imagination action noise 0.2 or none; (3) a TGI-style touchdown gradient cut;
+(4) the gradient cap at 10x the median; (5) for stones, a finer foothold-style terrain input at 0.05 m.
+
 ## Status and what is left
 
 **Done and tested:** everything in the code map, including the grounded goal agent (terrain-conditioned dynamics, actor /

@@ -61,6 +61,13 @@ def main(argv=None):
     model = base._mj_model
     w, h = args.size
     model.vis.global_.offwidth, model.vis.global_.offheight = max(w, model.vis.global_.offwidth), max(h, model.vis.global_.offheight)
+    # The scene has no light and a dark textured floor, so the default render is almost black: brighten the headlight
+    # and give the floor a plain light colour (render-only, the physics model is untouched).
+    model.vis.headlight.ambient[:], model.vis.headlight.diffuse[:], model.vis.headlight.specular[:] = 0.55, 0.85, 0.3
+    floor = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, "floor")
+    model.geom_matid[floor] = -1
+    model.geom_rgba[floor] = [0.66, 0.62, 0.55, 1.0]
+    model.vis.rgba.haze[:] = [0.7, 0.8, 0.9, 1.0]
     renderer = mujoco.Renderer(model, height=h, width=w)
     data = mujoco.MjData(model)
     stride = max(1, round(1.0 / (base.dt * args.fps)))
