@@ -18,78 +18,42 @@ from flax import struct
 
 from jpw.spec import Spec
 
-FIELDS = ("obs", "act", "rew", "done", "trunc", "hmap", "contact", "aux")
-
 
 @struct.dataclass
 class Replay:
-    obs: jax.Array      # [T, N, obs_dim]
-    act: jax.Array      # [T, N, act_dim]
-    rew: jax.Array      # [T, N]
-    done: jax.Array     # [T, N]
-    trunc: jax.Array    # [T, N]
-    hmap: jax.Array     # [T, N, H, W]
-    contact: jax.Array  # [T, N, C]
-    aux: jax.Array      # [T, N, X]
+    data: dict          # field name -> [T, N, ...] (obs, act, rew, done, trunc, hmap, contact, aux)
     ptr: jax.Array      # int32 scalar: next row to write
     size: jax.Array     # int32 scalar: rows filled
 
 
+def _shapes(spec: Spec) -> dict:
+    return {"obs": (spec.obs_dim,), "act": (spec.act_dim,), "rew": (), "done": (), "trunc": (),
+            "hmap": spec.hmap_shape, "contact": (spec.contact_dim,), "aux": (spec.aux_dim,)}
+
+
+FIELDS = ("obs", "act", "rew", "done", "trunc", "hmap", "contact", "aux")
+
+
 def init(capacity: int, num_envs: int, spec: Spec) -> Replay:
-    f = jnp.float32
-    return Replay(
-        obs=jnp.zeros((capacity, num_envs, spec.obs_dim), f),
-        act=jnp.zeros((capacity, num_envs, spec.act_dim), f),
-        rew=jnp.zeros((capacity, num_envs), f),
-        done=jnp.zeros((capacity, num_envs), f),
-        trunc=jnp.zeros((capacity, num_envs), f),
-        hmap=jnp.zeros((capacity, num_envs, *spec.hmap_shape), jnp.bfloat16),
-        contact=jnp.zeros((capacity, num_envs, spec.contact_dim), f),
-        aux=jnp.zeros((capacity, num_envs, spec.aux_dim), f),
-        ptr=jnp.zeros((), jnp.int32),
-        size=jnp.zeros((), jnp.int32),
-    )
-
-
-def add(rb: Replay, obs, act, rew, done, trunc, hmap, contact, aux) -> Replay:
-    """Append a chunk of S time steps (arrays shaped [S, N, ...])."""
-    cap = rb.obs.shape[0]
-    s = obs.shape[0]
-    idx = (rb.ptr + jnp.arange(s)) % cap
-    return rb.replace(
-        obs=rb.obs.at[idx].set(obs),
-        act=rb.act.at[idx].set(act),
-        rew=rb.rew.at[idx].set(rew),
-        done=rb.done.at[idx].set(done),
-        trunc=rb.trunc.at[idx].set(trunc),
-        hmap=rb.hmap.at[idx].set(hmap.astype(rb.hmap.dtype)),
-        contact=rb.contact.at[idx].set(contact.astype(rb.contact.dtype)),
-        aux=rb.aux.at[idx].set(aux.astype(rb.aux.dtype)),
-        ptr=(rb.ptr + s) % cap,
-        size=jnp.minimum(rb.size + s, cap),
-    )
+    data = {k: jnp.zeros((capacity, num_envs, *shape), jnp.bfloat16 if k == "hmap" else jnp.float32)
+            for k, shape in _shapes(spec).items()}
+    return Replay(data, jnp.zeros((), jnp.int32), jnp.zeros((), jnp.int32))
 
 
 def add_chunk(rb: Replay, chunk: dict) -> Replay:
-    return add(rb, **{k: chunk[k] for k in FIELDS})
+    """Append a chunk of S time steps (arrays shaped [S, N, ...], keys = FIELDS)."""
+    cap, s = rb.data["obs"].shape[0], chunk["obs"].shape[0]
+    idx = (rb.ptr + jnp.arange(s)) % cap
+    data = {k: v.at[idx].set(chunk[k].astype(v.dtype)) for k, v in rb.data.items()}
+    return Replay(data, (rb.ptr + s) % cap, jnp.minimum(rb.size + s, cap))
 
 
 def sample(rb: Replay, key: jax.Array, batch: int, length: int) -> dict:
     """Sample `batch` windows of `length` consecutive steps. Returns arrays shaped [B, L, ...]."""
-    cap, n_envs = rb.obs.shape[0], rb.obs.shape[1]
+    cap, n_envs = rb.data["obs"].shape[:2]
     k_env, k_off = jax.random.split(key)
     env = jax.random.randint(k_env, (batch,), 0, n_envs)
     oldest = jnp.where(rb.size == cap, rb.ptr, 0)
     off = jax.random.randint(k_off, (batch,), 0, jnp.maximum(rb.size - length + 1, 1))
     t = (oldest + off[:, None] + jnp.arange(length)[None]) % cap  # [B, L]
-    e = env[:, None]
-    return {
-        "obs": rb.obs[t, e],
-        "act": rb.act[t, e],
-        "rew": rb.rew[t, e],
-        "done": rb.done[t, e],
-        "trunc": rb.trunc[t, e],
-        "hmap": rb.hmap[t, e].astype(jnp.float32),
-        "contact": rb.contact[t, e],
-        "aux": rb.aux[t, e],
-    }
+    return {k: v[t, env[:, None]].astype(jnp.float32) for k, v in rb.data.items()}

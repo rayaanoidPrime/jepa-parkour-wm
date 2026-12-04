@@ -31,21 +31,11 @@ def get_hmap(obs) -> jax.Array:
     return obs["heightmap"]
 
 
-def get_contact(state) -> jax.Array:
-    """Per-foot contact flags [N, 4] (float32) from state.info."""
-    return state.info["contact"].astype(jnp.float32)
-
-
-def get_aux(state) -> jax.Array:
-    """Aux physical state [N, 19] (float32) from state.info."""
-    return state.info["aux"].astype(jnp.float32)
-
-
 def get_spec(state, act_dim: int) -> Spec:
     """Describe what the env produces, from one reset state."""
     return Spec(
         obs_dim=get_obs(state.obs).shape[-1], act_dim=act_dim, hmap_shape=tuple(get_hmap(state.obs).shape[-2:]),
-        contact_dim=int(get_contact(state).shape[-1]), aux_dim=int(get_aux(state).shape[-1]),
+        contact_dim=int(state.info["contact"].shape[-1]), aux_dim=int(state.info["aux"].shape[-1]),
     )
 
 

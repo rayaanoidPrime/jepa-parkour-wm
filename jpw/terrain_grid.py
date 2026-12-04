@@ -148,31 +148,19 @@ def _gap(u, pit=1.0):
     return np.where(D < p, 0.0, np.where(D < p + g, -1.5 * pit, 0.0))
 
 
+_TILES = {
+    "stairs_down": lambda u, rng, pit: _stairs(u, True), "stairs_up": lambda u, rng, pit: _stairs(u, False),
+    "boxes": lambda u, rng, pit: _boxes(u, rng), "rough": lambda u, rng, pit: _rough(u, rng),
+    "slope_down": lambda u, rng, pit: _slope(u, True), "slope_up": lambda u, rng, pit: _slope(u, False),
+    "flat": lambda u, rng, pit: np.zeros((NS, NS)), "stones": lambda u, rng, pit: _stones(u, rng, pit),
+    "climb_up": lambda u, rng, pit: _climb(u, True), "climb_down": lambda u, rng, pit: _climb(u, False),
+    "gap": lambda u, rng, pit: _gap(u, pit),
+}
+
+
 def make_tile(kind: str, u: float, rng: np.random.Generator, pit: float = 1.0) -> np.ndarray:
     """[NS, NS] heights (m) of one tile at difficulty u in [0, 1]; row index = y, column index = x."""
-    if kind == "stairs_down":
-        return _stairs(u, True)
-    if kind == "stairs_up":
-        return _stairs(u, False)
-    if kind == "boxes":
-        return _boxes(u, rng)
-    if kind == "rough":
-        return _rough(u, rng)
-    if kind == "slope_down":
-        return _slope(u, True)
-    if kind == "slope_up":
-        return _slope(u, False)
-    if kind == "flat":
-        return np.zeros((NS, NS))
-    if kind == "stones":
-        return _stones(u, rng, pit)
-    if kind == "climb_up":
-        return _climb(u, True)
-    if kind == "climb_down":
-        return _climb(u, False)
-    if kind == "gap":
-        return _gap(u, pit)
-    raise KeyError(kind)
+    return _TILES[kind](u, rng, pit)
 
 
 class TerrainGrid:

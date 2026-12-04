@@ -14,6 +14,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import copy
 import os
 import time
 
@@ -124,6 +125,22 @@ def main(argv=None):
         checkpoint.save(path, cfg, spec, ts, it, env_steps)
         print(f"saved {path}", flush=True)
 
+    best_succ = -1.0
+
+    def eval_best(it: int) -> None:
+        nonlocal best_succ
+        from jpw.eval import evaluate
+        ecfg = copy.deepcopy(cfg)
+        ecfg.env.num_envs, ecfg.env.domain_randomization, ecfg.env.hmap_noise = 256, False, 0.0
+        res = evaluate(ecfg, agent, ts, spec, t.eval_episodes, seed=it)
+        succ = res["goal_success_rate"]
+        tracker.log({"eval/success": succ, "eval/return": res["return"], "eval/best": max(best_succ, succ)},
+                    step=env_steps)
+        print(f"EVAL it={it} success={succ:.3f} return={res['return']:.1f} (best {max(best_succ, succ):.3f})", flush=True)
+        if succ > best_succ:
+            best_succ = succ
+            save_ckpt(it, "best")
+
     last_it = start_it - 1
     for it in range(start_it, t.iters):
         last_it = it
@@ -166,6 +183,8 @@ def main(argv=None):
 
         if t.ckpt_every and it > 0 and it % t.ckpt_every == 0:
             save_ckpt(it, f"{it:07d}")
+        if t.eval_every and par is None and it > t.warmup_iters and it % t.eval_every == 0:
+            eval_best(it)
 
     if t.ckpt_every and last_it >= start_it:
         save_ckpt(last_it, "final")

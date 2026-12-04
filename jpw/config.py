@@ -46,6 +46,10 @@ class WMCfg:
     batch: int = 512
     grad_clip: float = 1.0
     cnn_channels: int = 32         # heightmap CNN width (first conv; second is 2x)
+    # Ensemble of one-step latent predictors, trained on the model's own open-loop latents (stop-gradient) with a
+    # bootstrap mask. Their disagreement is the model-uncertainty estimate used by ac.unc_coef. 0 = off.
+    ens: int = 0
+    ens_coef: float = 1.0
 
 
 @dataclass
@@ -69,9 +73,10 @@ class ACCfg:
     # grad_clip_value > 0: element-wise gradient clip after the global-norm clip (0.1 in SuperMimic).
     ema: float = 0.0
     grad_clip_value: float = 0.0
-    # cot_clip = kappa > 0: per-sample clip of the action cotangent to kappa x the batch median norm inside the backward
-    # pass through the imagined rollout (NablaMimic, kappa = 3). 0 = off.
-    cot_clip: float = 0.0
+    # Model-exploitation controls: unc_coef x (ensemble std of the predicted next latent) is subtracted from every
+    # imagined reward (RWM-U); latent_noise adds Gaussian noise of that std to every imagined latent (smoothness).
+    unc_coef: float = 0.0
+    latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)
     grad_clip: float = 1.0
 
@@ -93,6 +98,10 @@ class TrainCfg:
     warmup_iters: int = 10         # collect-only iterations before updates start
     log_every: int = 10
     ckpt_every: int = 1000
+    # eval_every > 0: every that many iterations play eval_episodes real episodes (uniform over tiles, deterministic
+    # EMA actor, no randomisation) and keep the best checkpoint as ckpt_best.pkl. Single device only.
+    eval_every: int = 0
+    eval_episodes: int = 256
     resume: str = ""               # checkpoint to continue from (full train state)
     out_dir: str = "runs"
     wandb_project: str = "jepa-parkour-wm"

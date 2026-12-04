@@ -1,7 +1,6 @@
 """JEPA world-model learning and terrain-grounded actor-critic learning in imagination."""
 from __future__ import annotations
 
-from functools import partial
 from typing import Any
 
 import jax
@@ -46,27 +45,6 @@ def _vicreg(z: jax.Array) -> tuple[jax.Array, jax.Array]:
     return var_loss, cov_loss
 
 
-@partial(jax.custom_vjp, nondiff_argnums=(1,))
-def clip_cot(x, kappa):
-    """Identity forward; backward, each sample's cotangent (last axis = vector) is clipped to kappa x the batch median
-    norm (NablaMimic's per-sample clip), so a few samples with exploding gradients cannot dominate the actor update."""
-    return x
-
-
-def _clip_cot_fwd(x, kappa):
-    return x, None
-
-
-def _clip_cot_bwd(kappa, _, g):
-    n = jnp.sqrt(jnp.sum(g * g, -1) + 1e-20)
-    med = jnp.median(n)
-    scale = jnp.where(med > 1e-12, jnp.minimum(1.0, kappa * med / n), 1.0)
-    return (g * scale[..., None],)
-
-
-clip_cot.defvjp(_clip_cot_fwd, _clip_cot_bwd)
-
-
 def lambda_returns(rew, cont, values, gamma, lam):
     """rew, cont: [H, B]; values: [H+1, B] -> returns [H, B]."""
 
@@ -101,7 +79,7 @@ class Agent:
         self._sd, self._nom = jnp.asarray(go1_state.SD), jnp.asarray(go1_state.NOM)
         self.wm = WorldModel(
             w.latent_dim, w.hidden, w.depth, cnn_channels=w.cnn_channels, contact_dim=spec.contact_dim,
-            phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)),
+            phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)), ens_size=w.ens,
         )
         self.ext_dim = gt.GOAL_FEAT_DIM + int(np.prod(spec.hmap_shape))
         self.hm_fn = None  # (pos, yaw) -> heightmap, set by the trainer
@@ -171,9 +149,9 @@ class Agent:
         return a
 
     # ------------------------------------------------------- world model
-    def wm_loss(self, wm_params, target_params, batch):
+    def wm_loss(self, wm_params, target_params, batch, key):
         c = self.cfg.wm
-        obs, act, hmap, contact = batch["obs"], batch["act"], batch["hmap"], batch["contact"]
+        obs, act, hmap = batch["obs"], batch["act"], batch["hmap"]
         done, trunc, rew = batch["done"], batch["trunc"], batch["rew"]
         k = obs.shape[1] - 1  # prediction steps
 
@@ -194,53 +172,29 @@ class Agent:
         _, (z_pred, r_pred, c_logit, ct_logit) = jax.lax.scan(body, z0, (acts, tfs))
         z_pred = jnp.swapaxes(z_pred, 0, 1)                                     # [B, K, D]
         r_pred, c_logit = r_pred.T, c_logit.T                                   # [B, K]
+        ct_logit = jnp.swapaxes(ct_logit, 0, 1)                                 # [B, K, C]
 
         # Transition k is inside the episode if no done occurred at steps 0..k-1;
         # predicting z_{k+1} additionally requires done_k == 0.
         alive = jnp.cumprod(1.0 - done[:, :k], axis=1)
         head_mask = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive[:, :-1]], axis=1)
+        mean = lambda x, m: jnp.sum(m * x) / jnp.maximum(m.sum(), 1.0)
 
         err = jnp.mean((z_pred - target) ** 2, axis=-1)                    # [B, K]
-        jepa = jnp.sum(alive * err) / jnp.maximum(alive.sum(), 1.0)
+        jepa = mean(err, alive)
         var_l, cov_l = _vicreg(z0)
-
-        rew_l = jnp.sum(head_mask * (r_pred - symlog(rew[:, :k])) ** 2) / jnp.maximum(head_mask.sum(), 1.0)
+        rew_l = mean((r_pred - symlog(rew[:, :k])) ** 2, head_mask)
         cont_target = 1.0 - done[:, :k] * (1.0 - trunc[:, :k])  # truncation is not termination
-        cont_l = optax.sigmoid_binary_cross_entropy(c_logit, cont_target)
-        cont_l = jnp.sum(head_mask * cont_l) / jnp.maximum(head_mask.sum(), 1.0)
+        cont_l = mean(optax.sigmoid_binary_cross_entropy(c_logit, cont_target), head_mask)
+        contact_l, contact_m = self._contact_loss(ct_logit, batch["contact"][:, :k], head_mask)
+        phys_l, phys_m = self._phys_loss(wm_params, z_all, z_pred, batch, alive)
 
-        loss = jepa + c.var_coef * var_l + c.cov_coef * cov_l + c.reward_coef * rew_l + c.cont_coef * cont_l
-
-        ct_logit = jnp.swapaxes(ct_logit, 0, 1)                                 # [B, K, C]
-        ct = contact[:, :k]
-        prev = jnp.concatenate([ct[:, :1], ct[:, :-1]], axis=1)
-        event = jnp.abs(ct - prev)                                              # touchdown / liftoff
-        w = (1.0 + (c.contact_pos_weight - 1.0) * ct) * (1.0 + c.contact_event_weight * event)
-        m = head_mask[..., None]
-        bce = optax.sigmoid_binary_cross_entropy(ct_logit, ct)
-        denom = jnp.maximum(m.sum() * ct.shape[-1], 1.0)
-        contact_l = jnp.sum(m * w * bce) / denom
-        hit = ((ct_logit > 0) == (ct > 0.5)).astype(jnp.float32)
-        extra = {
-            "wm/contact": contact_l,
-            "wm/contact_acc": jnp.sum(m * hit) / denom,
-            "wm/contact_event_acc": jnp.sum(m * event * hit) / jnp.maximum(jnp.sum(m * event), 1.0),
-        }
-        loss = loss + c.contact_coef * contact_l
-
-        tgt = go1_state.phys_targets(obs, batch["aux"])                          # [B, K+1, P]
-        e_enc = jnp.clip((self.decode_phys(wm_params, z_all) - tgt) / self._nom, -10.0, 10.0)
-        e_pred = jnp.clip((self.decode_phys(wm_params, z_pred) - tgt[:, 1:]) / self._nom, -10.0, 10.0)
-        l_enc = jnp.mean(e_enc**2)
-        l_pred = jnp.sum(alive[..., None] * e_pred**2) / (jnp.maximum(alive.sum(), 1.0) * e_pred.shape[-1])
-        phys_l = l_enc + l_pred
-        extra["wm/phys"] = phys_l
-        m_last = alive[:, -1]
-        for i, name in enumerate(go1_state.NAMES):  # rollout error at step K, in nominal-error units
-            sl = e_pred[:, -1, go1_state.OFFS[i]:go1_state.OFFS[i + 1]]
-            extra[f"wm/phys_{name}"] = jnp.sqrt(jnp.sum(m_last[:, None] * sl**2) /
-                                                (jnp.maximum(m_last.sum(), 1.0) * sl.shape[-1]))
-        loss = loss + c.phys_coef * phys_l
+        loss = (jepa + c.var_coef * var_l + c.cov_coef * cov_l + c.reward_coef * rew_l + c.cont_coef * cont_l
+                + c.contact_coef * contact_l + c.phys_coef * phys_l)
+        ens_m = {}
+        if c.ens > 0:
+            ens_l, ens_m = self._ens_loss(wm_params, z0, z_pred, target, batch, alive, key)
+            loss = loss + c.ens_coef * ens_l
 
         per_step = jnp.sum(alive * err, 0) / jnp.maximum(alive.sum(0), 1.0)
         metrics = {
@@ -248,12 +202,58 @@ class Agent:
             "wm/reward": rew_l, "wm/cont": cont_l,
             "wm/pred_err_k1": per_step[0], "wm/pred_err_kK": per_step[-1],
             "wm/latent_std": jnp.mean(jnp.std(z0, axis=0)),
-            **extra,
+            **contact_m, **phys_m, **ens_m,
         }
         return loss, metrics
 
-    def wm_update(self, ts: TrainState, batch) -> tuple[TrainState, dict]:
-        (_, m), g = jax.value_and_grad(self.wm_loss, has_aux=True)(ts.wm, ts.wm_target, batch)
+    def _contact_loss(self, ct_logit, ct, head_mask):
+        """Per-foot contact BCE, upweighting touchdown / liftoff events. ct: [B, K, C] flags after each step."""
+        c = self.cfg.wm
+        prev = jnp.concatenate([ct[:, :1], ct[:, :-1]], axis=1)
+        event = jnp.abs(ct - prev)
+        w = (1.0 + (c.contact_pos_weight - 1.0) * ct) * (1.0 + c.contact_event_weight * event)
+        m = head_mask[..., None]
+        bce = optax.sigmoid_binary_cross_entropy(ct_logit, ct)
+        denom = jnp.maximum(m.sum() * ct.shape[-1], 1.0)
+        hit = ((ct_logit > 0) == (ct > 0.5)).astype(jnp.float32)
+        return jnp.sum(m * w * bce) / denom, {
+            "wm/contact": jnp.sum(m * w * bce) / denom,
+            "wm/contact_acc": jnp.sum(m * hit) / denom,
+            "wm/contact_event_acc": jnp.sum(m * event * hit) / jnp.maximum(jnp.sum(m * event), 1.0),
+        }
+
+    def _phys_loss(self, wm_params, z_all, z_pred, batch, alive):
+        """Exact-state decoder: error of the decoded physical state from the encoded and the predicted latents."""
+        tgt = go1_state.phys_targets(batch["obs"], batch["aux"])                 # [B, K+1, P]
+        e_enc = jnp.clip((self.decode_phys(wm_params, z_all) - tgt) / self._nom, -10.0, 10.0)
+        e_pred = jnp.clip((self.decode_phys(wm_params, z_pred) - tgt[:, 1:]) / self._nom, -10.0, 10.0)
+        l_pred = jnp.sum(alive[..., None] * e_pred**2) / (jnp.maximum(alive.sum(), 1.0) * e_pred.shape[-1])
+        metrics = {}
+        m_last = alive[:, -1]
+        for i, name in enumerate(go1_state.NAMES):  # rollout error at step K, in nominal-error units
+            sl = e_pred[:, -1, go1_state.OFFS[i]:go1_state.OFFS[i + 1]]
+            metrics[f"wm/phys_{name}"] = jnp.sqrt(jnp.sum(m_last[:, None] * sl**2) /
+                                                  (jnp.maximum(m_last.sum(), 1.0) * sl.shape[-1]))
+        phys_l = jnp.mean(e_enc**2) + l_pred
+        return phys_l, {"wm/phys": phys_l, **metrics}
+
+    def _ens_loss(self, wm_params, z0, z_pred, target, batch, alive, key):
+        """Each head predicts z_{t+1} from the model's own open-loop z_t (stop-gradient), bootstrap-masked."""
+        c, act, hmap = self.cfg.wm, batch["act"], batch["hmap"]
+        k = z_pred.shape[1]
+        z_in = sg(jnp.concatenate([z0[:, None], z_pred[:, :-1]], 1))
+        tf = hmap[:, :k].reshape(hmap.shape[0], k, -1)
+        zp = self.wm.apply(wm_params, z_in, act[:, :k], tf, method=WorldModel.ens_step)       # [E, B, K, D]
+        boot = jax.random.bernoulli(key, 0.7, (c.ens, z0.shape[0], 1)).astype(jnp.float32)
+        e_h = jnp.mean((zp - target[None]) ** 2, -1)                                          # [E, B, K]
+        w = boot * alive[None]
+        unc = jnp.sqrt(jnp.mean(jnp.var(zp, 0), -1) + 1e-8)
+        return jnp.sum(w * e_h) / jnp.maximum(w.sum(), 1.0), {
+            "wm/ens_loss": jnp.sum(w * e_h) / jnp.maximum(w.sum(), 1.0),
+            "wm/ens_unc": jnp.sum(alive * unc) / jnp.maximum(alive.sum(), 1.0)}
+
+    def wm_update(self, ts: TrainState, batch, key) -> tuple[TrainState, dict]:
+        (_, m), g = jax.value_and_grad(self.wm_loss, has_aux=True)(ts.wm, ts.wm_target, batch, key)
         g, m = self._pmean(g), self._pmean(m)
         upd, opt = self.wm_tx.update(g, ts.wm_opt, ts.wm)
         wm = optax.apply_updates(ts.wm, upd)
@@ -278,15 +278,23 @@ class Agent:
             tf = hm_fn(pos, yaw).reshape(nb, -1)
             return jnp.concatenate([gt.goal_features(pos, yaw, gxy, gyaw, tl), tf], -1), tf
 
+        a_cfg = self.cfg.ac
+
         def body(carry, k):
+            k, k_n = jax.random.split(k)
             z, a_prev, pos, yaw, g_prev, jp_prev, tl = carry
             e, tf = ext(pos, yaw, tl)
             zin = jnp.concatenate([z, e], -1)
             mean, std = self.actor.apply(actor_params, zin)
             a, logp = sample_tanh(mean, std, k)
-            if self.cfg.ac.cot_clip > 0:
-                a = clip_cot(a, self.cfg.ac.cot_clip)
             z1 = self.wm.apply(ts.wm, z, a, tf, method=WorldModel.step)
+            if a_cfg.latent_noise > 0:
+                z1 = z1 + a_cfg.latent_noise * jax.random.normal(k_n, z1.shape)
+            if self.cfg.wm.ens > 0:
+                ze = self.wm.apply(ts.wm, z, a, tf, method=WorldModel.ens_step)
+                unc = jnp.sqrt(jnp.mean(jnp.var(ze, 0), -1) + 1e-8)
+            else:
+                unc = jnp.zeros(z.shape[:-1])
             c_prob = jax.nn.sigmoid(self.wm.apply(ts.wm, z, a, method=WorldModel.contact_logit))
             p1 = go1_state.split(self.decode_phys(ts.wm, z1))
             nxt = {"g": p1["gravity"], "jpos": p1["jpos"], "linvel": p1["linvel"], "gyro": p1["gyro"],
@@ -294,12 +302,14 @@ class Agent:
             pos1, yaw1 = gt.pose_step(pos, yaw, nxt["linvel"], nxt["g"], nxt["gyro"], dt)
             tl1 = tl - dt
             r, d, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob)
-            return (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1), (zin, r, 1.0 - d, logp, jnp.mean(c_prob))
+            r = r - a_cfg.unc_coef * unc
+            return (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1), (zin, r, 1.0 - d, logp, jnp.mean(c_prob),
+                                                                     jnp.mean(unc))
 
         carry0 = (z0, a0, pos0, yaw0, s0["gravity"], s0["jpos"], tl0)
-        (z_l, _, pos_l, yaw_l, _, _, tl_l), (zs, rs, cs, logps, p_cts) = jax.lax.scan(body, carry0, keys)
+        (z_l, _, pos_l, yaw_l, _, _, tl_l), (zs, rs, cs, logps, p_cts, uncs) = jax.lax.scan(body, carry0, keys)
         zin_last = jnp.concatenate([z_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
-        return zs, zin_last, rs, cs, logps, p_cts
+        return zs, zin_last, rs, cs, logps, p_cts, uncs
 
     def ac_update(self, ts: TrainState, obs0, key, hmap0, aux0) -> tuple[TrainState, dict]:
         c = self.cfg.ac
@@ -309,7 +319,7 @@ class Agent:
             keys = jax.random.split(key, c.horizon)
             # Gradients flow from returns back through the frozen world model into the actions
             # (analytic policy gradients, as in Dreamer / SHAC / SuperMimic).
-            zs, z_last, rs, cs, logps, p_cts = self._rollout(ts, actor_params, z0, obs0, aux0, keys)
+            zs, z_last, rs, cs, logps, p_cts, uncs = self._rollout(ts, actor_params, z0, obs0, aux0, keys)
             z_all = jnp.concatenate([zs, z_last[None]], 0)
             values = self.critic.apply(ts.critic_target, z_all)
             rets = lambda_returns(rs, cs, values, c.gamma, c.lam)  # [H, B]
@@ -322,7 +332,7 @@ class Agent:
             aux = {
                 "zs": sg(zs), "rets": sg(rets), "weight": weight, "spread": spread,
                 "entropy": jnp.mean(entropy), "ret_mean": jnp.mean(rets), "imag_reward": jnp.mean(rs),
-                "imag_cont": jnp.mean(cs), "imag_contact": jnp.mean(sg(p_cts)),
+                "imag_cont": jnp.mean(cs), "imag_contact": jnp.mean(sg(p_cts)), "imag_unc": jnp.mean(sg(uncs)),
             }
             return loss, aux
 
@@ -346,7 +356,7 @@ class Agent:
         m = {
             "ac/actor_loss": a_loss, "ac/critic_loss": c_loss, "ac/entropy": aux["entropy"],
             "ac/imag_return": aux["ret_mean"], "ac/imag_reward": aux["imag_reward"],
-            "ac/imag_cont": aux["imag_cont"], "ac/imag_contact": aux["imag_contact"],
+            "ac/imag_cont": aux["imag_cont"], "ac/imag_contact": aux["imag_contact"], "ac/imag_unc": aux["imag_unc"],
             "ac/ret_scale": ret_scale,
             "ac/actor_grad_norm": optax.global_norm(g_a),
         }
@@ -366,8 +376,9 @@ class Agent:
         wm_batch, ac_batch = self._local(self.cfg.wm.batch), self._local(self.cfg.ac.batch)
 
         def wm_body(ts, k):
-            batch = replay.sample(rb, k, wm_batch, seq_len)
-            return self.wm_update(ts, batch)
+            k_b, k_m = jax.random.split(k)
+            batch = replay.sample(rb, k_b, wm_batch, seq_len)
+            return self.wm_update(ts, batch, k_m)
 
         def ac_body(ts, k):
             k_s, k_i = jax.random.split(k)

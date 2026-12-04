@@ -78,6 +78,7 @@ class WorldModel(nn.Module):
     contact_dim: int
     phys_dim: int
     tf_dim: int
+    ens_size: int = 0   # extra one-step latent predictors whose disagreement measures model uncertainty
 
     def setup(self):
         self.encoder = ObsEncoder(self.hidden, self.depth, self.latent_dim, self.cnn_channels)
@@ -87,12 +88,23 @@ class WorldModel(nn.Module):
         self.cont_head = MLP(self.hidden, 2, 1)
         self.contact_head = MLP(self.hidden, 2, self.contact_dim)
         self.phys_head = MLP(self.hidden, 2, self.phys_dim)
+        self.ens = [MLP(self.hidden, self.depth, self.latent_dim) for _ in range(self.ens_size)]
 
     def encode(self, obs, hmap):
         return self.encoder(obs, hmap)
 
     def step(self, z, a, tf):
         return self.dyn_norm(z + self.dynamics(jnp.concatenate([z, a, tf], -1)))
+
+    def ens_step(self, z, a, tf):
+        """[E, ..., D]: every ensemble head's prediction of z_{t+1} (same residual form as `step`, parameter-free norm)."""
+        x = jnp.concatenate([z, a, tf], -1)
+        out = []
+        for h in self.ens:
+            y = z + h(x)
+            y = (y - y.mean(-1, keepdims=True)) * jax.lax.rsqrt(y.var(-1, keepdims=True) + 1e-6)
+            out.append(y)
+        return jnp.stack(out, 0)
 
     def reward_symlog(self, z, a):
         return self.reward_head(jnp.concatenate([z, a], -1))[..., 0]
@@ -112,6 +124,8 @@ class WorldModel(nn.Module):
         self.decode(z)
         self.contact_logit(z, a)
         tf = jnp.zeros(z.shape[:-1] + (self.tf_dim,))
+        if self.ens_size:
+            self.ens_step(z, a, tf)
         return self.step(z, a, tf), self.reward_symlog(z, a), self.cont_logit(z, a)
 
 

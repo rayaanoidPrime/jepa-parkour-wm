@@ -338,6 +338,78 @@ per-type counts are 14-35 (stones 73-90): treat differences below ~20 points as 
   (`cot_clip` was removed in the cleanup, see tag pre-cleanup), world-model update ratio); the NaN cause; stones remain
   ~0-2% even with the unbiased evaluation.
 
+### 18. Degradation reproduced on an RTX 6000 Pro; cause measured; optimiser-side fixes fail, model-side fixes in test (molab sandbox, 1 GPU, 2048 envs)
+- **Speed:** one RTX PRO 6000 Blackwell (JAX 0.11.2, CUDA 13) runs `tiles` at ~5,100 env steps/s alone, the same as the
+  2x MI300X run (5,640). Three runs sharing the GPU each get ~0.4-0.6 iterations/s. The cluster node was ~10x slower for
+  the `cot_clip` test (7239, median 540 env_sps); a `cot_clip=0` benchmark showed the same slowness (1,205 env_sps), so it
+  was the shared node, not the code.
+- **Reproduced:** the baseline (same config as `tiles-long`, 1 GPU, different seed, 512-episode uniform eval) is flat at
+  69-79% through iteration 9,000, then collapses: 55% @10000, 25% @11000, 33% @12000. The cluster run fell in the same
+  window (46% @10000). Same iteration on different hardware and seeds argues against pure noise.
+- **Evidence for the cause (model exploitation):** over the whole run the imagined return stays flat (68-78) while the real
+  training episode return falls (131 @3000 -> 24 @10000), and every world-model loss (JEPA 0.30 -> 0.24, physics error
+  4.9 -> 4.3, contact accuracy 0.86 -> 0.88, latent_std ~1.0) stays healthy or improves. The model fits its data as well as
+  ever; the policy it trains stops working in the real env, and nothing logged warns of it. (Part of the fall in training
+  return is the curriculum moving to harder tiles, but the uniform-tile eval fell on easy tiles too.)
+- **Fixes tested (single seeds, eval = goal success, 512 episodes, +-2 points):**
+
+  | arm | 9,000 / 9,500 | 10,000 | 10,500 | ~11,000 |
+  |---|---|---|---|---|
+  | baseline (horizon 32, 8 wm updates) | 72.5 | 55.3 | - | 24.6 |
+  | `ac.cot_clip=3` | 68.8 | 49.0 | - | - |
+  | `ac.actor_lr=1e-4` | 68.0 | 61.7 | - | - |
+  | `ac.horizon=16` (from the 9,000 ckpt) | 73.6 | 64.7 | 53.7 | 18.8 |
+  | `train.wm_updates=16` (from the 9,000 ckpt) | 69.5 | 71.5 | 63.9 | 48.4 |
+
+  `cot_clip` does not help (slightly worse); a lower actor lr and a shorter horizon only slow the decline; doubling
+  world-model updates slows it most but it still falls (last column = `ckpt_final`, iteration 10,999).
+- **Direct measurement of the model-vs-reality gap (A-base checkpoints; 512 envs from random tiles; the EMA actor run for
+  32 steps in imagination and in the real env; summed reward):**
+
+  | checkpoint | step 8 imag / real | step 16 imag / real | step 32 imag / real |
+  |---|---|---|---|
+  | 3,000 | -0.24 / -0.14 | -0.13 / -0.25 | +0.69 / -0.27 |
+  | 9,000 | -0.39 / -0.36 | -0.25 / -0.63 | +0.86 / -1.35 |
+  | 12,000 | -0.45 / -0.49 | -0.27 / -1.41 | +0.78 / -5.97 |
+
+  Imagination and reality agree within the first 8 steps, the world model's trained prediction horizon
+  (`wm.pred_horizon=8`), at every checkpoint. After that the imagined reward turns positive while the real reward
+  collapses (step-32 gap: 1.0 -> 2.2 -> 6.8). The actor is trained on 32-step imagined rollouts, so steps 9-32 are never
+  supervised and the policy learns to exploit them. This explains why `cot_clip` and a lower actor lr do not help, why a
+  16-step horizon only slows the decline, and why more model updates help a little.
+- **Direct fix tested once, inconclusive:** world model trained on 32-step open-loop predictions, resumed from the 9,000
+  checkpoint (G-k32; it also used `wm.batch=512`, a confound). Success 72% at 9,000 -> 9.6% at 9,500; the run ended
+  before the actor could re-adapt and the 16-step arm (F-k16) never reached an evaluation (the sandbox reset). Neither
+  result says whether the fix works. It has to be tested from scratch (below).
+- **Conclusion:** the degradation is model exploitation beyond the world model's trained horizon (K=8 open-loop
+  steps against 32 imagined steps), and it grows with training because the actor keeps searching the unsupervised
+  region. Optimiser-side fixes (`cot_clip`, actor lr, shorter horizon, more model updates) cannot remove the cause.
+- **Literature on the remedy (read in full: RWM-U 2504.16680, chunk-wise MBPO 2610.14564; abstract / search snippets
+  only: TGI 2611.41771, PWM 2407.02466):**
+  - RWM-U trains its world model on 8-step forecasts and rolls policies out for 100 steps, the same mismatch as ours.
+    Its only remedy is an ensemble-disagreement penalty `r - lambda*u` (5 heads, `u` = variance of the head means,
+    lambda = 1.0; 0.5 or less exploits the model, 2.0 or more is too conservative; the evidence is qualitative). It uses
+    model-free PPO, so its penalty has not been shown with analytic gradients through the model.
+  - Chunk-wise MBPO keeps model and policy horizons equal and short (chunk 2-4, worse at 5) and reports unstable
+    gradients through long recurrent rollouts. It has no fix for late-training collapse.
+  - Neither paper tests training the world model to the imagination horizon, so `wm.pred_horizon=32` is our hypothesis,
+    not a literature result. TGI reports H=32 best and H=8 myopic, so shortening the actor horizon is not recommended.
+- **Implemented and run end to end (smoke test), effect on the degradation NOT yet measured:**
+  `wm.pred_horizon=32` (model trained as far as it is imagined), `wm.ens=4` + `ac.unc_coef` (ensemble-disagreement
+  penalty on imagined rewards; unc_coef=1.0 after RWM-U), `ac.latent_noise` (noise on imagined latents, PWM-style
+  smoothness), and `train.eval_every` (real-env eval every N iterations, best checkpoint kept as `ckpt_best.pkl`).
+  The test run `fix1` (from scratch, 2048 envs, 12,000 iterations, `wm.pred_horizon=32 wm.ens=4 ac.unc_coef=1.0
+  ac.latent_noise=0.02`, eval and checkpoint every 500 iterations) is the first measurement; the baseline to beat is a
+  peak of about 75% falling to 45-55% by iteration 10,000.
+- **Still untested:** real-simulator gradients for the first steps (SHAC/NablaMimic hybrid), a recent-data replay mix.
+  AME-2 (2601.08485) and DELTA (2608.22033) are model-free PPO terrain encoders: relevant for stones, not for the
+  degradation.
+- **Code cleanup (no behaviour change):** dict-based replay buffer, `wm_loss` split into helpers, `cot_clip` removed.
+  Checked against the pre-change code on a fixed batch: 116 metrics (world-model loss and update, actor update, with and
+  without the ensemble) agree to 2.6e-7 relative; the full test suite (47 tests) passes. Whole runs are not bitwise
+  reproducible (simulator nondeterminism), but world-model losses at matched steps agree within about 1-3%.
+
+
 ## Status and what is left
 
 **Done and tested:** everything in the code map, including the grounded goal agent (terrain-conditioned dynamics, actor /

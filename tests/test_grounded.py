@@ -55,10 +55,10 @@ def _buffer(spec, seed=0):
     aux[..., :3] = np.stack([rng.uniform(0, 2, (T, N)), rng.uniform(-0.5, 0.5, (T, N)), np.full((T, N), 0.35)], -1)
     aux[..., 3], aux[..., 6] = np.cos(yaw / 2), np.sin(yaw / 2)
     aux[..., 9:19:3] = rng.uniform(0, 0.05, (T, N, 4))
-    return replay.add(rb, jnp.asarray(obs), jnp.asarray(rng.uniform(-1, 1, (T, N, 12)), jnp.float32),
-                      jnp.zeros((T, N)), jnp.zeros((T, N)), jnp.zeros((T, N)),
-                      jnp.asarray(rng.normal(size=(T, N, 12, 8)) * 0.05, jnp.float32),
-                      jnp.asarray((rng.uniform(size=(T, N, 4)) > 0.5), jnp.float32), jnp.asarray(aux))
+    chunk = {"obs": obs, "act": rng.uniform(-1, 1, (T, N, 12)), "rew": np.zeros((T, N)), "done": np.zeros((T, N)),
+             "trunc": np.zeros((T, N)), "hmap": rng.normal(size=(T, N, 12, 8)) * 0.05,
+             "contact": rng.uniform(size=(T, N, 4)) > 0.5, "aux": aux}
+    return replay.add_chunk(rb, {k: jnp.asarray(v, jnp.float32) for k, v in chunk.items()})
 
 
 def _moved(a, b):
@@ -112,7 +112,7 @@ def test_pose_gradient_reaches_the_actor_through_the_heightmap():
     z0 = agent.encode(ts.wm, obs0, hm0)
 
     def f(actor_params):
-        _, _, rs, _, _, _ = agent._rollout(ts, actor_params, z0, obs0, aux0, jax.random.split(jax.random.PRNGKey(4), 5))
+        _, _, rs, _, _, _, _ = agent._rollout(ts, actor_params, z0, obs0, aux0, jax.random.split(jax.random.PRNGKey(4), 5))
         return rs.sum()
 
     g = jax.grad(f)(ts.actor)
@@ -177,7 +177,7 @@ def test_nan_guard_skips_an_update_on_poisoned_data():
     agent, spec = _agent()
     ts = agent.init(jax.random.PRNGKey(0))
     rb = _buffer(spec)
-    rb = rb.replace(obs=rb.obs.at[:, :].set(jnp.nan))                  # every sampled row is non-finite
+    rb = rb.replace(data={**rb.data, "obs": jnp.full_like(rb.data["obs"], jnp.nan)})                  # every sampled row is non-finite
     ts2, m = jax.jit(agent.update)(ts, rb, jax.random.PRNGKey(1))
     assert float(m["train/skipped"]) == 1.0
     for a, b in zip(jax.tree_util.tree_leaves(ts), jax.tree_util.tree_leaves(ts2)):
@@ -185,22 +185,3 @@ def test_nan_guard_skips_an_update_on_poisoned_data():
     assert all(np.isfinite(float(v)) for v in m.values())
     _, m_ok = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(1))
     assert float(m_ok["train/skipped"]) == 0.0
-
-
-def test_clip_cot_clips_outliers_relative_to_the_median():
-    from jpw.agent import clip_cot
-
-    w = jnp.ones((6, 3)).at[0].set(1000.0)           # one sample receives a huge cotangent
-    g = jax.grad(lambda x: jnp.sum(clip_cot(x, 3.0) * w))(jnp.zeros((6, 3)))
-    n = np.linalg.norm(np.asarray(g), axis=-1)
-    np.testing.assert_allclose(n[0], 3.0 * np.sqrt(3.0), rtol=1e-5)  # clipped to 3 x the median norm
-    np.testing.assert_allclose(n[1:], np.sqrt(3.0), rtol=1e-5)       # the rest is untouched
-    np.testing.assert_allclose(np.asarray(clip_cot(w, 3.0)), np.asarray(w))  # forward is the identity
-
-
-def test_actor_trains_with_cot_clip():
-    agent, spec = _agent(_cfg(("ac.cot_clip=3.0",)))
-    ts = agent.init(jax.random.PRNGKey(0))
-    ts2, m = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(1))
-    assert np.isfinite(float(m["ac/actor_grad_norm"])) and float(m["ac/actor_grad_norm"]) > 0
-    assert float(m["train/skipped"]) == 0.0

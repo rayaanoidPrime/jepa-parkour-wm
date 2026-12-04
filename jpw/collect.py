@@ -5,7 +5,7 @@ import jax
 import jax.numpy as jnp
 
 from jpw.agent import Agent
-from jpw.envs import get_aux, get_contact, get_hmap, get_obs
+from jpw.envs import get_hmap, get_obs
 
 
 def make_collect(env, agent: Agent, n_steps: int, par=None):
@@ -33,7 +33,7 @@ def make_collect(env, agent: Agent, n_steps: int, par=None):
             fin_cnt = jnp.sum(done)
             ep_ret = jnp.where(done > 0, 0.0, ep_ret)
             out = {"obs": obs, "act": a, "rew": reward, "done": done, "trunc": trunc, "hmap": hmap,
-                   "contact": get_contact(nxt), "aux": get_aux(es),  # aux: physical state at the time of obs
+                   "contact": nxt.info["contact"].astype(jnp.float32), "aux": es.info["aux"].astype(jnp.float32),  # aux: physical state at the time of obs
                    "ep_cell": nxt.info["ended_cell"], "ep_gd": nxt.info["goal_dist"],
                    "fin_sum": fin_sum, "fin_cnt": fin_cnt}
             return (nxt, key, ep_ret), out

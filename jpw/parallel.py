@@ -70,7 +70,7 @@ class Parallel:
 
     # ---- replay ----
     def _replay_tree(self, rb, time, scalar):
-        return rb.replace(**{k: time for k in replay.FIELDS}, ptr=scalar, size=scalar)
+        return replay.Replay({k: time for k in rb.data}, scalar, scalar)
 
     def init_replay(self, capacity: int, n_envs: int, spec):
         make = lambda: replay.init(capacity, n_envs, spec)
