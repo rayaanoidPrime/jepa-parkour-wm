@@ -395,12 +395,29 @@ per-type counts are 14-35 (stones 73-90): treat differences below ~20 points as 
   - Neither paper tests training the world model to the imagination horizon, so `wm.pred_horizon=32` is our hypothesis,
     not a literature result. TGI reports H=32 best and H=8 myopic, so shortening the actor horizon is not recommended.
 - **Implemented and run end to end (smoke test), effect on the degradation NOT yet measured:**
-  `wm.pred_horizon=32` (model trained as far as it is imagined), `wm.ens=4` + `ac.unc_coef` (ensemble-disagreement
+  `wm.pred_horizon=32` (model trained as far as it is imagined; later found to prevent learning), `wm.ens=4` + `ac.unc_coef` (ensemble-disagreement
   penalty on imagined rewards; unc_coef=1.0 after RWM-U), `ac.latent_noise` (noise on imagined latents, PWM-style
   smoothness), and `train.eval_every` (real-env eval every N iterations, best checkpoint kept as `ckpt_best.pkl`).
-  The test run `fix1` (from scratch, 2048 envs, 12,000 iterations, `wm.pred_horizon=32 wm.ens=4 ac.unc_coef=1.0
-  ac.latent_noise=0.02`, eval and checkpoint every 500 iterations) is the first measurement; the baseline to beat is a
-  peak of about 75% falling to 45-55% by iteration 10,000.
+  The baseline to beat is a peak of about 75% falling to 45-55% by iteration 10,000.
+- **Results of the model-side fixes (molab, 1 GPU, 2048 envs, from scratch, eval every 500 iterations, 256 episodes):**
+
+  | iteration | `wm.pred_horizon=32` only (armA) | `pred_horizon=8` + ens 4 + `unc_coef=1.0` + `latent_noise=0.02` (armB, resumed at 3,000) |
+  |---|---|---|
+  | 500 | 0.0% | 32.0% |
+  | 1,000 | 0.0% | 57.4% |
+  | 1,500 | 0.0% | 61.7% |
+  | 2,000 | | 69.1% |
+  | 3,000 / 3,500 / 4,000 | | 70.3% / 69.5% / 66.4% |
+  | 4,500 / 5,000 | | 69.9% / 68.0% |
+
+  - Training the world model to 32 open-loop steps (armA, and the first attempt `big1` with all fixes: 0.8% at 2,000)
+    prevents learning from the start, so `wm.pred_horizon=32` is dropped from the recipe. Why is not known.
+  - The ensemble penalty plus latent noise (armB) learn at the baseline's speed (the baseline had 75% at 2,000) and hold
+    steady at 66-70% through iteration 5,000. Measured penalty: ensemble disagreement about 0.05 per step against imagined
+    rewards of about 0.3 per step, stable over training.
+  - **Not answered:** whether this stops the collapse after about 9,000 iterations. The long run (`armB2`, resumed from
+    the 3,000 checkpoint to 12,000) was lost at about iteration 5,000 when the molab sandbox connection dropped.
+    The two arms are also not an ablation of penalty versus noise.
 - **Still untested:** real-simulator gradients for the first steps (SHAC/NablaMimic hybrid), a recent-data replay mix.
   AME-2 (2601.08485) and DELTA (2608.22033) are model-free PPO terrain encoders: relevant for stones, not for the
   degradation.
