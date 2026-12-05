@@ -493,30 +493,48 @@ RWM-U 2504.16680 ([lite code](https://github.com/leggedrobotics/robotic_world_mo
 (1) replay capacity 200-500 steps per env; (2) imagination action noise 0.2 or none; (3) a TGI-style touchdown gradient cut;
 (4) the gradient cap at 10x the median; (5) for stones, a finer foothold-style terrain input at 0.05 m.
 
-### 20. Model-free PPO baseline, foot-terrain input and touchdown cut (2026-12-05; 1 seed each, 256-episode evals)
+### 20. PPO baseline, foot-terrain input, touchdown cut, and the degradation diagnosis (2026-12-05)
 
-Added: `jpw/ppo.py` (PPO on the same env, reward, curriculum and eval; actor sees noisy proprio + goal + heightmap, critic sees
-privileged obs), `wm.foot_feat` (heading-aligned n x n foot patches at `wm.foot_res` around each foot, relative to foot z),
-`ac.cut_eta`/`cut_eps` (TGI-style touchdown gradient cut) and a `feet_rel` physical group (changes PHYS_DIM, old checkpoints
-no longer load). Runs on the molab sandbox, 4,000 imagination iterations each.
+Added: `jpw/ppo.py` (model-free PPO on the same env, reward, curriculum and eval), `wm.foot_feat`/`wm.foot_res` (heading-aligned
+foot patches), `ac.cut_eta`/`cut_eps` (TGI touchdown cut), a `feet_rel` physical group (old checkpoints no longer load),
+`jpw/diagnose.py` (checkpoint diagnostic) and `tools/log_diag.py` (binned training-log summary). Raw numbers:
+`docs/results/run_summaries_2026-12-05.txt`. Evals are 256 episodes (swing 10-20 points) unless noted.
 
-| run | what | peak eval | last eval |
-|---|---|---|---|
-| P0 | PPO, 1,500 iterations (~1 h) | 74.2% | 74.1% (1,024 episodes) |
-| C1 | imagination control (`ens=4 unc=1.0 noise=0.02`) | 66.4% @3000 | 56.6% @3500 |
-| T0 | + foot patches + touchdown cut | 28.9% | 9.0% @3500 |
-| T1 | + foot patches + touchdown cut (other seed) | 32.4% | 40.6% @3500 |
+**PPO vs imagination, matched budget** (final eval, 1,024 episodes): PPO 74.1% / 45.6% / 58.8% (seeds 0/1/2; 1,500 / 1,500 /
+3,000 its; P2 stayed at 0% for ~2,200 its before learning). Imagination control (`ens=4 unc=1.0 noise=0.02`, same config) 60.0% /
+~61% / 55.3% (C0 / C1 at 1,500 / C2; 2,000 its). The ranges overlap: PPO has the higher best and the lower worst, so the
+earlier "PPO outperforms everything" (from one seed) is not supported. Stones is 0% for every PPO and imagination run
+(PPO: gap 33%/5%/10%, climb_up 48/19/32%).
 
-PPO per type (final): stairs_down 0.67, stairs_up 0.91, boxes 0.91, rough 0.92, slope_down 0.99, slope_up 1.00, flat 1.00,
-stones **0.00**, climb_up 0.48, climb_down 0.97, gap 0.33.
+**Foot patches + touchdown cut** (T0, T1; 4,000 its): peaks 28.9% / 32.4%, last evals 9.0% / 40.6%, vs control ~66%. Patches
+and cut were changed together and the cut fraction was not logged, so the cause is unknown.
 
-Diagnosis (supported): PPO climbs monotonically and plateaus at 72-74% with no late decline, while every imagination run
-peaks then drops - consistent with model exploitation, which PPO cannot do. Stones is 0% for PPO too, so it is a
-terrain-input/policy problem, not a world-model one (the 12x8 heightmap cannot resolve stones). Not established: PPO's
-margin over the best imagination peak (an earlier baseline peaked ~75%); why T0/T1 are worse (patches and cut were changed
-together, cut fraction not logged; patch train/imagination mismatch is a guess). All single seeds.
-Literature: TGI reports only a 7-10 point gap to PPO; WM-LOCO (RSSM auxiliary + PPO, no imagination) 96.9%/96.0% stones/gaps.
-Next: PPO seeds 1-2 (P1 1,500 its; P2 3,000 its), finer (0.05 m) foothold terrain input, then cut vs patches separately.
+**Late-training degradation, C1 resumed to 10,000 its (C1L; resume does not restore replay or curriculum state).** Eval success
+(256 eps): 60.9% @4000, 69.9% @4500, **71.1% @5000**, 64.5% @5500/6000, 46.1% @6500, 44.1% @7000/7500, 37.1% @8000, 30.1% @8500,
+43.8% @9000, 52.7% @9500. So the decline is reproduced (peak 71% -> trough 30%, ~40 points), starting at ~5,500 its and
+partly recovering near the end. Training metrics over the decline: real reward/step 0.38 -> 0.04-0.08, done rate 0.003 -> 0.011,
+curriculum mean level 3.4 -> ~2.4, actor grad norm flat (0.02) until a rise to 0.05-0.12 at 9,000-10,000, entropy flat; the
+imagined reward/step from the replay-sampled logs fell with the real one (negative from 8,000), and the one-step/8-step model
+error did not rise.
+
+Checkpoint diagnostic (`jpw.diagnose`, 1,024-episode evals x 2 seeds; windows start in the first 40 steps of fresh episodes
+on uniform tiles; model error in nominal-error units):
+
+| ckpt | success | err@1 / @8 / @32 | gravity err@32 | imagined surv. | real surv. | imag - real reward sum |
+|---|---|---|---|---|---|---|
+| 5,000 | 71.0% | 1.78 / 2.62 / 3.28 | 1.98 | 0.975 | 0.859 | 3.8 |
+| 6,500 | 45.8% | 1.78 / 2.62 / 3.41 | 2.21 | 0.966 | 0.669 | 5.2 |
+| 7,500 | 42.1% | 1.78 / 2.66 / 3.69 | 3.02 | 0.932 | 0.508 | 6.8 |
+
+Reading (correlational, one run, early-episode windows): the model keeps predicting ~93-97% survival while the real survival
+of the same policy falls from 86% to 51%, and the error grows only at the 32-step horizon (the model trains on an 8-step
+window), mostly in gravity (tilt), linvel and foot positions; the 1- and 8-step errors stay flat. So the policy moves to
+states whose long-horizon rollouts the model gets wrong, but the training-log averages (replay-sampled starts) do not show
+exploitation (imagined reward stayed at or below real) - the two views differ in start distribution. Not established that
+the model error causes the decline rather than following from a worse policy. Ruled out as drivers: optimizer instability
+before the decline (grad norm and entropy flat), curriculum (eval uses uniform tiles).
+Next test: imagination horizon equal to the model's training window (`ac.horizon=8`), and/or a longer model window late in
+training; foot-patch/cut separation on 2 seeds; finer (0.05 m) terrain input for stones and gaps.
 
 ## Status and what is left
 

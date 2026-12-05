@@ -45,7 +45,8 @@ class Tracker:
         keys = ("env/reward_per_step", "env/ep_return", "wm/jepa", "wm/latent_std", "wm/reward",
                 "wm/contact_acc", "wm/contact_event_acc", "wm/phys", "wm/phys_linvel",
                 "wm/phys_gravity", "wm/phys_jvel", "ac/imag_return", "ac/imag_reward", "ac/imag_unc", "wm/ens_unc",
-                "perf/env_sps")
+                "ac/actor_grad_norm", "ac/entropy", "ac/critic_loss", "ac/ret_scale", "env/done_rate",
+                "wm/pred_err_k1", "wm/pred_err_kK", "cur/mean_level", "perf/env_sps")
         brief = "  ".join(f"{k.split('/')[-1]}={metrics[k]:.4g}" for k in keys if k in metrics)
         print(f"[step {step}] {brief}", flush=True)
         if self.run is not None:
