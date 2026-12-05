@@ -72,8 +72,7 @@ def main(argv=None):
 
     agent = Agent(cfg, spec)
     base_env = env.unwrapped
-    agent.task = base_env._goal_reward
-    agent.hm_fn = base_env._hm_pose_fn
+    agent.bind(base_env)
     ts = agent.init(k_agent)
     start_it, env_steps = 0, 0
     if t.resume:

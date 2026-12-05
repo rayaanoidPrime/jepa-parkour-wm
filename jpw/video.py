@@ -56,7 +56,7 @@ def main(argv=None):
     cfg.env.num_envs, cfg.env.domain_randomization, cfg.env.hmap_noise = 1, False, 0.0
     env = make_env(cfg.env)
     base = env.unwrapped
-    agent.task, agent.hm_fn = base._goal_reward, base._hm_pose_fn
+    agent.bind(base)
     types = base._grid.types
     model = base._mj_model
     w, h = args.size

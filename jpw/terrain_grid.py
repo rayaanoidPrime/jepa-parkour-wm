@@ -223,6 +223,21 @@ class TerrainField:
 
         return fn
 
+    def foot_patch_fn(self, n: int, res: float):
+        """(feet_xy [..., 4, 2], feet_z [..., 4], yaw [...]) -> [..., 4, n, n] terrain heights around each foot relative to
+        it, heading-aligned, `res` m apart, clipped to +-0.5 m."""
+        o = (np.arange(n) - (n - 1) / 2) * res
+        gx, gy = np.meshgrid(o, o, indexing="ij")
+        gx, gy = jnp.asarray(gx, jnp.float32), jnp.asarray(gy, jnp.float32)
+
+        def fn(feet_xy, feet_z, yaw):
+            c, s = jnp.cos(yaw)[..., None, None, None], jnp.sin(yaw)[..., None, None, None]
+            wx = feet_xy[..., 0, None, None] + c * gx - s * gy
+            wy = feet_xy[..., 1, None, None] + s * gx + c * gy
+            return jnp.clip(self.height(wx, wy) - feet_z[..., None, None], -0.5, 0.5)
+
+        return fn
+
     def heightmap_fn(self):
         """qpos[..., :7] (base pos + wxyz quat) -> heightmap."""
         from jpw.goal_task import yaw_from_quat

@@ -40,6 +40,17 @@ def _agent(cfg=None):
         return ground(wx, 0.0) - pos[..., 2, None, None] + 0.27
 
     agent.hm_fn = hm_fn
+    if agent.cfg.wm.foot_feat:
+        n, res = agent.cfg.wm.foot_feat, agent.cfg.wm.foot_res
+        o = (np.arange(n) - (n - 1) / 2) * res
+        gx, gy = np.meshgrid(o, o, indexing="ij")
+
+        def foot_fn(feet_xy, feet_z, yaw):
+            c, s = jnp.cos(yaw)[..., None, None, None], jnp.sin(yaw)[..., None, None, None]
+            wx = feet_xy[..., 0, None, None] + c * gx - s * gy
+            return jnp.clip(ground(wx, 0.0) - feet_z[..., None, None], -0.5, 0.5)
+
+        agent.foot_fn = foot_fn
     return agent, spec
 
 
@@ -112,7 +123,7 @@ def test_pose_gradient_reaches_the_actor_through_the_heightmap():
     z0 = agent.encode(ts.wm, obs0, hm0)
 
     def f(actor_params):
-        _, _, rs, _, _, _, _ = agent._rollout(ts, actor_params, z0, obs0, aux0, jax.random.split(jax.random.PRNGKey(4), 5))
+        _, _, rs, _, _, _, _, _ = agent._rollout(ts, actor_params, z0, obs0, aux0, jax.random.split(jax.random.PRNGKey(4), 5))
         return rs.sum()
 
     g = jax.grad(f)(ts.actor)
@@ -211,3 +222,18 @@ def test_actor_trains_with_imagination_noise_override():
     ts = agent.init(jax.random.PRNGKey(0))
     ts2, m = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(1))
     assert np.isfinite(float(m["ac/actor_grad_norm"])) and float(m["train/skipped"]) == 0.0
+
+
+def test_foot_terrain_features_and_touchdown_cut_train():
+    """wm.foot_feat adds foot patches to the dynamics input; ac.cut_eta detaches imagined states at bad touchdowns."""
+    cfg = _cfg(["wm.foot_feat=5", "ac.cut_eta=0.05", "ac.cut_eps=0.001"])
+    agent, spec = _agent(cfg)
+    assert agent.wm.tf_dim == 96 + 100
+    ts = agent.init(jax.random.PRNGKey(0))
+    ts2, m = jax.jit(agent.update)(ts, _buffer(spec), jax.random.PRNGKey(1))
+    assert np.isfinite(float(m["wm/loss"])) and np.isfinite(float(m["ac/actor_loss"]))
+    assert float(m["ac/actor_grad_norm"]) > 0
+    assert 0.0 <= float(m["ac/cut_frac"]) <= 1.0
+    assert _moved(ts.actor, ts2.actor) > 0
+    with pytest.raises(ValueError, match="foot_feat"):
+        Agent(_cfg(["ac.cut_eta=0.3"]), _spec())

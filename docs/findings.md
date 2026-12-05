@@ -493,6 +493,31 @@ RWM-U 2504.16680 ([lite code](https://github.com/leggedrobotics/robotic_world_mo
 (1) replay capacity 200-500 steps per env; (2) imagination action noise 0.2 or none; (3) a TGI-style touchdown gradient cut;
 (4) the gradient cap at 10x the median; (5) for stones, a finer foothold-style terrain input at 0.05 m.
 
+### 20. Model-free PPO baseline, foot-terrain input and touchdown cut (2026-12-05; 1 seed each, 256-episode evals)
+
+Added: `jpw/ppo.py` (PPO on the same env, reward, curriculum and eval; actor sees noisy proprio + goal + heightmap, critic sees
+privileged obs), `wm.foot_feat` (heading-aligned n x n foot patches at `wm.foot_res` around each foot, relative to foot z),
+`ac.cut_eta`/`cut_eps` (TGI-style touchdown gradient cut) and a `feet_rel` physical group (changes PHYS_DIM, old checkpoints
+no longer load). Runs on the molab sandbox, 4,000 imagination iterations each.
+
+| run | what | peak eval | last eval |
+|---|---|---|---|
+| P0 | PPO, 1,500 iterations (~1 h) | 74.2% | 74.1% (1,024 episodes) |
+| C1 | imagination control (`ens=4 unc=1.0 noise=0.02`) | 66.4% @3000 | 56.6% @3500 |
+| T0 | + foot patches + touchdown cut | 28.9% | 9.0% @3500 |
+| T1 | + foot patches + touchdown cut (other seed) | 32.4% | 40.6% @3500 |
+
+PPO per type (final): stairs_down 0.67, stairs_up 0.91, boxes 0.91, rough 0.92, slope_down 0.99, slope_up 1.00, flat 1.00,
+stones **0.00**, climb_up 0.48, climb_down 0.97, gap 0.33.
+
+Diagnosis (supported): PPO climbs monotonically and plateaus at 72-74% with no late decline, while every imagination run
+peaks then drops - consistent with model exploitation, which PPO cannot do. Stones is 0% for PPO too, so it is a
+terrain-input/policy problem, not a world-model one (the 12x8 heightmap cannot resolve stones). Not established: PPO's
+margin over the best imagination peak (an earlier baseline peaked ~75%); why T0/T1 are worse (patches and cut were changed
+together, cut fraction not logged; patch train/imagination mismatch is a guess). All single seeds.
+Literature: TGI reports only a 7-10 point gap to PPO; WM-LOCO (RSSM auxiliary + PPO, no imagination) 96.9%/96.0% stones/gaps.
+Next: PPO seeds 1-2 (P1 1,500 its; P2 3,000 its), finer (0.05 m) foothold terrain input, then cut vs patches separately.
+
 ## Status and what is left
 
 **Done and tested:** everything in the code map, including the grounded goal agent (terrain-conditioned dynamics, actor /

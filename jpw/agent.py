@@ -102,11 +102,14 @@ class Agent:
         self._sd, self._nom = jnp.asarray(go1_state.SD), jnp.asarray(go1_state.NOM)
         self.wm = WorldModel(
             w.latent_dim, w.hidden, w.depth, cnn_channels=w.cnn_channels, contact_dim=spec.contact_dim,
-            phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)), ens_size=w.ens,
+            phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)) + 4 * w.foot_feat**2, ens_size=w.ens,
         )
         self.ext_dim = gt.GOAL_FEAT_DIM + int(np.prod(spec.hmap_shape))
         self.hm_fn = None  # (pos, yaw) -> heightmap, set by the trainer
-        self.task = None   # jpw.goal_task.GoalReward, set by the trainer
+        self.task = None   # jpw.goal_task.GoalReward, set by `bind`
+        self.foot_fn = None  # (feet_xy, feet_z, yaw) -> foot terrain patches, set by `bind` when wm.foot_feat > 0
+        if a.cut_eta > 0 and w.foot_feat < 3:
+            raise ValueError("ac.cut_eta needs wm.foot_feat >= 3 (the support test reads a 3 x 3 patch under each foot)")
         self.actor = Actor(spec.act_dim, a.hidden, a.depth, a.min_std, a.max_std, a.fixed_std)
         self.critic = Critic(a.hidden, a.depth)
         t = cfg.train
@@ -151,7 +154,30 @@ class Agent:
             raise ValueError(f"batch size {batch} must be divisible by the number of devices {self.ndev}")
         return batch // self.ndev
 
+    def bind(self, env):
+        """Take the goal reward, heightmap lookup and foot-patch lookup from the unwrapped env."""
+        self.task, self.hm_fn = env._goal_reward, env._hm_pose_fn
+        if self.cfg.wm.foot_feat:
+            self.foot_fn = env._field.foot_patch_fn(self.cfg.wm.foot_feat, self.cfg.wm.foot_res)
+
     # -------------------------------------------------------- model helpers
+    def _foot_patches(self, pos, yaw, feet_rel, feet_z):
+        """Heading-frame foot offsets (decoded) at the base pose -> [..., 4, n, n] terrain patches around the feet."""
+        rel = feet_rel.reshape(*feet_rel.shape[:-1], 4, 3)
+        c, s = jnp.cos(yaw)[..., None], jnp.sin(yaw)[..., None]
+        fx = pos[..., 0, None] + c * rel[..., 0] - s * rel[..., 1]
+        fy = pos[..., 1, None] + s * rel[..., 0] + c * rel[..., 1]
+        return self.foot_fn(jnp.stack([fx, fy], -1), feet_z, yaw)
+
+    def _tf_seq(self, batch, k):
+        """The dynamics' terrain input for the first k steps of a replay batch: flat heightmap (+ exact foot patches)."""
+        tf = batch["hmap"][:, :k].reshape(batch["hmap"].shape[0], k, -1)
+        if not self.cfg.wm.foot_feat:
+            return tf
+        aux = batch["aux"][:, :k]
+        feet = aux[..., go1_state.AUX_FEET].reshape(*aux.shape[:-1], 4, 3)
+        patch = self.foot_fn(feet[..., :2], feet[..., 2], go1_state.yaw_from_quat(aux[..., 3:7]))
+        return jnp.concatenate([tf, patch.reshape(*patch.shape[:2], -1)], -1)
     def encode(self, wm_params, obs, hmap):
         return self.wm.apply(wm_params, obs, hmap, method=WorldModel.encode)
 
@@ -191,7 +217,7 @@ class Agent:
             return z_next, (z_next, r, cl, ct)
 
         acts = jnp.swapaxes(act[:, :k], 0, 1)
-        tfs = jnp.swapaxes(hmap[:, :k].reshape(hmap.shape[0], k, -1), 0, 1)
+        tfs = jnp.swapaxes(self._tf_seq(batch, k), 0, 1)
         _, (z_pred, r_pred, c_logit, ct_logit) = jax.lax.scan(body, z0, (acts, tfs))
         z_pred = jnp.swapaxes(z_pred, 0, 1)                                     # [B, K, D]
         r_pred, c_logit = r_pred.T, c_logit.T                                   # [B, K]
@@ -262,10 +288,10 @@ class Agent:
 
     def _ens_loss(self, wm_params, z0, z_pred, target, batch, alive, key):
         """Each head predicts z_{t+1} from the model's own open-loop z_t (stop-gradient), bootstrap-masked."""
-        c, act, hmap = self.cfg.wm, batch["act"], batch["hmap"]
+        c, act = self.cfg.wm, batch["act"]
         k = z_pred.shape[1]
         z_in = sg(jnp.concatenate([z0[:, None], z_pred[:, :-1]], 1))
-        tf = hmap[:, :k].reshape(hmap.shape[0], k, -1)
+        tf = self._tf_seq(batch, k)
         zp = self.wm.apply(wm_params, z_in, act[:, :k], tf, method=WorldModel.ens_step)       # [E, B, K, D]
         boot = jax.random.bernoulli(key, 0.7, (c.ens, z0.shape[0], 1)).astype(jnp.float32)
         e_h = jnp.mean((zp - target[None]) ** 2, -1)                                          # [E, B, K]
@@ -296,6 +322,7 @@ class Agent:
         gxy, gyaw, tl0 = gt.goal_from_features(pos0, yaw0, obs0[..., go1_state.GOAL])
         a0 = obs0[..., go1_state.LAST_ACT]
         nb = z0.shape[0]
+        foot_n = self.cfg.wm.foot_feat
 
         def ext(pos, yaw, tl):
             tf = hm_fn(pos, yaw).reshape(nb, -1)
@@ -305,8 +332,13 @@ class Agent:
 
         def body(carry, k):
             k, k_n = jax.random.split(k)
-            z, a_prev, pos, yaw, g_prev, jp_prev, tl = carry
+            z, a_prev, pos, yaw, g_prev, jp_prev, tl, pc_prev = carry
             e, tf = ext(pos, yaw, tl)
+            if foot_n:  # terrain patches around the decoded feet
+                p = go1_state.split(self.decode_phys(ts.wm, z))
+                patch = self._foot_patches(pos, yaw, p["feet_rel"], p["feet_z"])      # [nb, 4, n, n]
+                tf = jnp.concatenate([tf, patch.reshape(nb, -1)], -1)
+                hm_n = foot_n // 2
             zin = jnp.concatenate([z, e], -1)
             mean, std = self.actor.apply(actor_params, zin)
             if a_cfg.imag_std > 0:  # imagination noise decoupled from the actor's (collection) noise
@@ -330,13 +362,20 @@ class Agent:
             tl1 = tl - dt
             r, d, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob)
             r = r - a_cfg.unc_coef * unc
-            return (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1), (zin, r, 1.0 - d, logp, jnp.mean(c_prob),
-                                                                     jnp.mean(unc))
+            nxt_carry = (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1, sg(c_prob))
+            cut = jnp.zeros(nb)
+            if a_cfg.cut_eta > 0:  # TGI's cut: no gradient past a touchdown on poorly supported footing
+                core = patch[..., hm_n - 1:hm_n + 2, hm_n - 1:hm_n + 2]
+                uns = jnp.mean(jnp.abs(core - patch[..., hm_n, hm_n, None, None]) > a_cfg.cut_eps, (-1, -2))  # [nb, 4]
+                cut = sg(jnp.any((c_prob > 0.5) & (pc_prev < 0.5) & (uns > a_cfg.cut_eta), -1)).astype(jnp.float32)
+                nxt_carry = jax.tree_util.tree_map(
+                    lambda x: jnp.where(cut.reshape((nb,) + (1,) * (x.ndim - 1)) > 0, sg(x), x), nxt_carry)
+            return nxt_carry, (zin, r, 1.0 - d, logp, jnp.mean(c_prob), jnp.mean(unc), jnp.mean(cut))
 
-        carry0 = (z0, a0, pos0, yaw0, s0["gravity"], s0["jpos"], tl0)
-        (z_l, _, pos_l, yaw_l, _, _, tl_l), (zs, rs, cs, logps, p_cts, uncs) = jax.lax.scan(body, carry0, keys)
+        carry0 = (z0, a0, pos0, yaw0, s0["gravity"], s0["jpos"], tl0, obs0[..., go1_state.CONTACT])
+        (z_l, _, pos_l, yaw_l, _, _, tl_l, _), (zs, rs, cs, logps, p_cts, uncs, cuts) = jax.lax.scan(body, carry0, keys)
         zin_last = jnp.concatenate([z_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
-        return zs, zin_last, rs, cs, logps, p_cts, uncs
+        return zs, zin_last, rs, cs, logps, p_cts, uncs, cuts
 
     def ac_update(self, ts: TrainState, obs0, key, hmap0, aux0) -> tuple[TrainState, dict]:
         c = self.cfg.ac
@@ -346,7 +385,7 @@ class Agent:
             keys = jax.random.split(key, c.horizon)
             # Gradients flow from returns back through the frozen world model into the actions
             # (analytic policy gradients, as in Dreamer / SHAC / SuperMimic).
-            zs, z_last, rs, cs, logps, p_cts, uncs = self._rollout(ts, actor_params, z0, obs0, aux0, keys)
+            zs, z_last, rs, cs, logps, p_cts, uncs, cuts = self._rollout(ts, actor_params, z0, obs0, aux0, keys)
             z_all = jnp.concatenate([zs, z_last[None]], 0)
             values = self.critic.apply(ts.critic_target, z_all)
             rets = lambda_returns(rs, cs, values, c.gamma, c.lam)  # [H, B]
@@ -360,6 +399,7 @@ class Agent:
                 "zs": sg(zs), "rets": sg(rets), "weight": weight, "spread": spread,
                 "entropy": jnp.mean(entropy), "ret_mean": jnp.mean(rets), "imag_reward": jnp.mean(rs),
                 "imag_cont": jnp.mean(cs), "imag_contact": jnp.mean(sg(p_cts)), "imag_unc": jnp.mean(sg(uncs)),
+                "cut": jnp.mean(sg(cuts)),
             }
             return loss, aux
 
@@ -384,7 +424,7 @@ class Agent:
             "ac/actor_loss": a_loss, "ac/critic_loss": c_loss, "ac/entropy": aux["entropy"],
             "ac/imag_return": aux["ret_mean"], "ac/imag_reward": aux["imag_reward"],
             "ac/imag_cont": aux["imag_cont"], "ac/imag_contact": aux["imag_contact"], "ac/imag_unc": aux["imag_unc"],
-            "ac/ret_scale": ret_scale,
+            "ac/cut_frac": aux["cut"], "ac/ret_scale": ret_scale,
             "ac/actor_grad_norm": optax.global_norm(g_a),
         }
         m = self._pmean(m)

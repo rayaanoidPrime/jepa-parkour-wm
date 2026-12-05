@@ -23,6 +23,7 @@ GOAL = slice(OBS_DIM, GOAL_OBS_DIM)  # goal features, appended after the Playgro
 LAST_ACT = slice(33, 45)
 _GYRO, _GRAV, _LINVEL, _ANGVEL = slice(96, 99), slice(102, 105), slice(105, 108), slice(108, 111)
 _JPOS, _JVEL, _FORCE, _FEETVEL = slice(111, 123), slice(123, 135), slice(135, 147), slice(151, 163)
+CONTACT = slice(147, 151)
 AUX_FEET = slice(7, 19)  # aux = base pos(3) quat(4) feet world pos (4 x 3)
 
 # name, dim, output scale (typical magnitude: keeps the head's output O(1)), nominal error (loss weight
@@ -37,6 +38,7 @@ GROUPS = (
     ("force", 12, 5.0, 2.0),
     ("feet_vel", 12, 1.0, 0.5),
     ("feet_z", 4, 0.05, 0.01),
+    ("feet_rel", 12, 0.3, 0.03),   # feet positions relative to the base, in the heading frame
 )
 NAMES = tuple(g[0] for g in GROUPS)
 DIMS = tuple(g[1] for g in GROUPS)
@@ -54,9 +56,19 @@ def check_layout(obs_dim: int, aux_dim: int) -> None:
 
 def phys_targets(obs, aux):
     """[..., obs_dim], [..., 19] -> exact physical state [..., PHYS_DIM] (raw units)."""
-    feet_z = aux[..., AUX_FEET].reshape(*aux.shape[:-1], 4, 3)[..., 2]
+    feet = aux[..., AUX_FEET].reshape(*aux.shape[:-1], 4, 3)
+    yaw = yaw_from_quat(aux[..., 3:7])
+    c, s = jnp.cos(yaw)[..., None], jnp.sin(yaw)[..., None]
+    dx, dy = feet[..., 0] - aux[..., 0, None], feet[..., 1] - aux[..., 1, None]
+    rel = jnp.stack([c * dx + s * dy, -s * dx + c * dy, feet[..., 2] - aux[..., 2, None]], -1)
     return jnp.concatenate([obs[..., _LINVEL], obs[..., _GYRO], obs[..., _ANGVEL], obs[..., _GRAV],
-                            obs[..., _JPOS], obs[..., _JVEL], obs[..., _FORCE], obs[..., _FEETVEL], feet_z], -1)
+                            obs[..., _JPOS], obs[..., _JVEL], obs[..., _FORCE], obs[..., _FEETVEL], feet[..., 2],
+                            rel.reshape(*rel.shape[:-2], 12)], -1)
+
+
+def yaw_from_quat(q):
+    """q = (w, x, y, z): heading angle of the body x-axis on the horizontal plane."""
+    return jnp.arctan2(2 * (q[..., 0] * q[..., 3] + q[..., 1] * q[..., 2]), 1 - 2 * (q[..., 2] ** 2 + q[..., 3] ** 2))
 
 
 def obs_vector(obs):

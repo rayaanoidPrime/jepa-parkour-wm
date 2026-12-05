@@ -50,6 +50,10 @@ class WMCfg:
     # bootstrap mask. Their disagreement is the model-uncertainty estimate used by ac.unc_coef. 0 = off.
     ens: int = 0
     ens_coef: float = 1.0
+    # foot_feat = n > 0: the dynamics also get an n x n patch of terrain heights (relative to the foot, `foot_res` m
+    # apart, heading-aligned) around each of the 4 feet (TGI's terrain features `h`). Needs the decoded foot positions.
+    foot_feat: int = 0
+    foot_res: float = 0.05
 
 
 @dataclass
@@ -80,6 +84,10 @@ class ACCfg:
     # pass (NablaMimic kappa 3; TrustMimic caps per-rollout gradients at 10x the median).
     imag_std: float = 0.0
     cot_clip: float = 0.0
+    # cut_eta > 0 (needs wm.foot_feat >= 3): TGI's touchdown gradient cut. At a foot touchdown where more than cut_eta of
+    # the 3 x 3 patch under the foot deviates from the centre by more than cut_eps m, the imagined state is detached.
+    cut_eta: float = 0.0
+    cut_eps: float = 0.03
     unc_coef: float = 0.0
     latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)
