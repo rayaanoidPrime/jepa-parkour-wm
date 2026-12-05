@@ -237,3 +237,40 @@ def test_foot_terrain_features_and_touchdown_cut_train():
     assert _moved(ts.actor, ts2.actor) > 0
     with pytest.raises(ValueError, match="foot_feat"):
         Agent(_cfg(["ac.cut_eta=0.3"]), _spec())
+
+
+def test_tile_term_passes_the_recovered_tile_centre_to_the_imagined_reward():
+    """ac.tile_term recovers the tile centre from the start pose (tiles sit on an 8 m grid) and hands it to the reward,
+    so the env's tile-exit termination applies in imagination; without it the reward gets no tile centre."""
+    seen = {}
+    for flag in (False, True):
+        agent, spec = _agent(_cfg([f"ac.tile_term={'true' if flag else 'false'}"]))
+        task = gt.GoalReward(np.zeros(12), -np.ones(12), np.ones(12), lambda x, y: 0.1 * jnp.sin(x), pit_z=-5.0,
+                             tile_size=8.0)
+        orig = task.reward
+
+        def spy(*a, _orig=orig, _flag=flag, **kw):
+            seen[_flag] = kw.get("tile_xy")
+            return _orig(*a, **kw)
+
+        task.reward = spy
+        agent.task = task
+        ts = agent.init(jax.random.PRNGKey(0))
+        b = replay.sample(_buffer(spec), jax.random.PRNGKey(3), 8, 1)
+        obs0, aux0, hm0 = b["obs"][:, 0], b["aux"][:, 0], b["hmap"][:, 0]
+        aux0 = aux0.at[:, 0].set(15.99).at[:, 1].set(-3.9)       # in tile [8, 16) x [-8, 0): centre (12, -4)
+        z0 = agent.encode(ts.wm, obs0, hm0)
+        _, _, rs, *_ = agent._rollout(ts, ts.actor, z0, obs0, aux0, jax.random.split(jax.random.PRNGKey(4), 5))
+        assert np.all(np.isfinite(np.asarray(rs)))
+    assert seen[False] is None
+    np.testing.assert_allclose(np.asarray(seen[True]), np.tile([12.0, -4.0], (8, 1)))
+
+
+def test_gradient_agreement_diagnostic_runs():
+    from jpw.diagnose import grad_agreement
+    agent, spec = _agent()
+    ts = agent.init(jax.random.PRNGKey(0))
+    d = _buffer(spec).data
+    out = grad_agreement(agent, ts, d["obs"], d["aux"], d["hmap"].astype(jnp.float32), B=8, pairs=((0, 8), (2, 10)))
+    assert all(np.isfinite(v) for v in out.values())
+    assert -1.0 <= out["cos_batches"] <= 1.0 and -1.0 <= out["cos_same_batch"] <= 1.0 and out["gnorm"] > 0

@@ -35,6 +35,7 @@ def model_diag(path: str, n: int = 1024, T: int = 72, H: int = 32, starts=(0, 8,
     cfg.env.num_envs = n
     env = make_env(cfg.env)
     agent.bind(env.unwrapped)
+    unc_train = agent.cfg.ac.unc_coef
     agent.cfg.ac.unc_coef = 0.0                      # raw (unpenalised) imagined reward
     grid = env.unwrapped._grid
     nt, nl = len(grid.types), grid.num_levels
@@ -120,7 +121,10 @@ def model_diag(path: str, n: int = 1024, T: int = 72, H: int = 32, starts=(0, 8,
         res["imag"].append(float(jnp.sum(jnp.where(ok, rs.sum(0), 0)) / jnp.maximum(ok.sum(), 1)))
         res["real"].append(float(jnp.sum(jnp.where(ok, real, 0)) / jnp.maximum(ok.sum(), 1)))
         res["surv_i"].append(float(surv_i.mean())); res["surv_r"].append(float(ok.mean()))
+    agent.cfg.ac.unc_coef = unc_train                    # training reward penalties for the gradient test
+    r_ga = grad_agreement(agent, ts, obs, aux, hm)
     r = {k: float(np.mean(v)) for k, v in res.items() if v}
+    r["ga"] = r_ga
     r["drift"] = {k: float(np.mean(v)) for k, v in drift.items()}
     r["gt"] = {}
     for Hg, lst in gns.items():
@@ -129,6 +133,37 @@ def model_diag(path: str, n: int = 1024, T: int = 72, H: int = 32, starts=(0, 8,
         r["gt"][f"gt{Hg}"] = [float(q[0]), float(q[1]), float(q[2]), float(q[3]), float(gn.max()), float(jnp.mean(gn))]
     g = {k: float(np.mean(v)) for k, v in grp.items()}
     return meta, r, g
+
+
+def grad_agreement(agent, ts, obs, aux, hm, keys_seed=0, B=512, pairs=((0, 8), (16, 24))):
+    """Actor-gradient signal-to-noise: the cosine between the training actor gradients computed on two independent batches of
+    start states (exactly the actor loss of `Agent.ac_update`, with the training reward penalties). A cosine near 0 means the
+    gradient is mostly noise, and Adam (which normalises the update magnitude) then random-walks the policy."""
+    from jpw.agent import lambda_returns
+    c = agent.cfg.ac
+
+    def loss(ap, t0, key):
+        o, a_, h = obs[t0, :B], aux[t0, :B], hm[t0, :B]
+        z0 = jax.lax.stop_gradient(agent.encode(ts.wm, o, h))
+        zs, zl, rs, cs, logps, *_ = agent._rollout(ts, ap, z0, o, a_, jax.random.split(key, c.horizon))
+        values = agent.critic.apply(ts.critic_target, jnp.concatenate([zs, zl[None]], 0))
+        rets = lambda_returns(rs, cs, values, c.gamma, c.lam)
+        disc = c.gamma * cs
+        w = jax.lax.stop_gradient(jnp.concatenate([jnp.ones_like(disc[:1]), jnp.cumprod(disc, 0)[:-1]], 0))
+        return -jnp.mean(w * rets) / jnp.maximum(1.0, ts.ret_scale) - c.ent_coef * jnp.mean(w * -logps)
+
+    flat = lambda g: jnp.concatenate([x.reshape(-1) for x in jax.tree_util.tree_leaves(g)])
+    out = []
+    for i, (ta, tb) in enumerate(pairs):
+        ka, kb = jax.random.split(jax.random.PRNGKey(keys_seed + i))
+        ga, gb = flat(jax.grad(loss)(ts.actor, ta, ka)), flat(jax.grad(loss)(ts.actor, tb, kb))
+        cos = float(jnp.dot(ga, gb) / (jnp.linalg.norm(ga) * jnp.linalg.norm(gb) + 1e-12))
+        # same batch, different imagination noise: how much of the gradient is sampling noise of the rollout itself
+        ga2 = flat(jax.grad(loss)(ts.actor, ta, kb))
+        cos_same = float(jnp.dot(ga, ga2) / (jnp.linalg.norm(ga) * jnp.linalg.norm(ga2) + 1e-12))
+        out.append((cos, cos_same, float(jnp.linalg.norm(ga))))
+    return {"cos_batches": float(np.mean([o[0] for o in out])), "cos_same_batch": float(np.mean([o[1] for o in out])),
+            "gnorm": float(np.mean([o[2] for o in out]))}
 
 
 def eval_diag(path: str, episodes: int, seeds=(0, 1)):
@@ -166,6 +201,9 @@ def main(argv=None):
         for hk, q in r.get("gt", {}).items():
             print(f"GRADTAIL it={meta['it']} {hk}: |dR/dz0| median={q[0]:.3g} p90={q[1]:.3g} p99={q[2]:.3g} p99.9={q[3]:.3g} max={q[4]:.3g} "
                   f"mean={q[5]:.3g} tail(p99.9/median)={q[3] / max(q[0], 1e-12):.1f}", flush=True)
+        ga = r["ga"]
+        print(f"GRADAGREE it={meta['it']} cos(batch A, batch B)={ga['cos_batches']:.3f} cos(same batch, new noise)={ga['cos_same_batch']:.3f} "
+              f"|g|={ga['gnorm']:.3g}", flush=True)
         dr = r["drift"]
         print(f"DRIFT   it={meta['it']} " + " ".join(f"{nm}: xy={dr['dxy' + nm]:.3f}m z={dr['dz' + nm]:.3f}m yaw={dr['dyaw' + nm]:.3f} "
               f"grav={dr['dg' + nm]:.3f} hmap={dr['dhm' + nm]:.3f} |" for nm in ("8", "16", "32")), flush=True)

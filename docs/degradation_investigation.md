@@ -31,3 +31,21 @@ Also: from-scratch baseline must reproduce the decline without a resume (C1L was
 ## Branch experiments (all resume B1/ckpt_0002500, the peak; 2000 more its to 4500; same seed 1; replay/curriculum reset on resume)
 R1 plain resume (control for the resume artifact), H8 ac.horizon=8, H16 ac.horizon=16, CC3 ac.cot_clip=3 (per-sample gradient clip),
 NC env.curriculum=false. Pending: TT ac.tile_term=true, W16 wm.pred_horizon=16.
+
+## Sandbox lost (~22:50 UTC): what was and was not recorded
+The branch runs (R1/H8/H16/CC3/NC from B1@2500) and all checkpoints were lost with the sandbox before results came in, except
+H8's first eval (it=3000, 500 its after the resume): **1.2% success** (collapse right after switching to a horizon-8 imagination
+with a critic and actor trained at 32 - not informative about the long run). B1/B2 diagnostics seen before the loss (512x2 episodes):
+B1 it=1500: success 43.8%, tilt 40% / belly 13% / left_tile 5%, e32 3.51, gap(imag-real reward) 2.6, surv imagined 0.98 vs real 0.92,
+gt32 tail 490; it=2000: 53.4%, e32 3.69, gap 3.6, surv 0.97 vs 0.84, tail 737, xy32 0.59 m, yaw32 0.28. B2 it=1500: e32 3.77, surv
+0.986 vs 0.90 (drift xy 0.34 m, yaw 0.5 rad); it=2000: 62.4%, surv 0.98 vs 0.91, gt32 tail 356.
+
+## New hypothesis (from the heavy gradient tails + Adam)
+Per-sample |dR/dz0| through the 32-step unroll is heavy-tailed (p99.9/median 100-700; the "Gradients are not all you need" /
+nablaMimic picture). The batch-mean actor gradient is then dominated by a handful of rollouts whose model gradients disagree with
+the true ones; Adam normalises the step size, so as the true gradient signal shrinks near the policy's optimum, the update becomes
+noise-driven and the policy random-walks away: success peaks, then decays while the model error stays flat.
+Tests (jpw.diagnose GRADAGREE: cosine between actor gradients on two batches / same batch with new rollout noise; branch arms):
+per-sample gradient clip (ac.cot_clip=3), actor lr decay (train.lr_decay_iters), lower actor lr, larger ac.batch.
+Code added meanwhile: ac.tile_term (tile-exit termination in imagination), diagnose.py (type/level success, ended-by, gradient tail,
+pose drift, gradient agreement), unit tests for both.
