@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from functools import partial
+
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -43,6 +45,27 @@ def _vicreg(z: jax.Array) -> tuple[jax.Array, jax.Array]:
     off = cov - jnp.diag(jnp.diag(cov))
     cov_loss = jnp.sum(off**2) / d
     return var_loss, cov_loss
+
+
+@partial(jax.custom_vjp, nondiff_argnums=(1,))
+def clip_cot(x, kappa):
+    """Identity forward; backward, each sample's cotangent (last axis = vector) is clipped to kappa x the batch median
+    norm (NablaMimic's per-sample clip), so a few samples with exploding gradients cannot dominate the actor update."""
+    return x
+
+
+def _clip_cot_fwd(x, kappa):
+    return x, None
+
+
+def _clip_cot_bwd(kappa, _, g):
+    n = jnp.sqrt(jnp.sum(g * g, -1) + 1e-20)
+    med = jnp.median(n)
+    scale = jnp.where(med > 1e-12, jnp.minimum(1.0, kappa * med / n), 1.0)
+    return (g * scale[..., None],)
+
+
+clip_cot.defvjp(_clip_cot_fwd, _clip_cot_bwd)
 
 
 def lambda_returns(rew, cont, values, gamma, lam):
@@ -286,7 +309,11 @@ class Agent:
             e, tf = ext(pos, yaw, tl)
             zin = jnp.concatenate([z, e], -1)
             mean, std = self.actor.apply(actor_params, zin)
+            if a_cfg.imag_std > 0:  # imagination noise decoupled from the actor's (collection) noise
+                std = jnp.full_like(mean, a_cfg.imag_std)
             a, logp = sample_tanh(mean, std, k)
+            if a_cfg.cot_clip > 0:
+                a = clip_cot(a, a_cfg.cot_clip)
             z1 = self.wm.apply(ts.wm, z, a, tf, method=WorldModel.step)
             if a_cfg.latent_noise > 0:
                 z1 = z1 + a_cfg.latent_noise * jax.random.normal(k_n, z1.shape)

@@ -75,6 +75,11 @@ class ACCfg:
     grad_clip_value: float = 0.0
     # Model-exploitation controls: unc_coef x (ensemble std of the predicted next latent) is subtracted from every
     # imagined reward (RWM-U); latent_noise adds Gaussian noise of that std to every imagined latent (smoothness).
+    # imag_std > 0: action noise std used in imagination only (TGI uses 0.2 there and 0.1 for collection; SuperMimic none).
+    # cot_clip = kappa > 0: per-sample clip of the action cotangent to kappa x the batch median norm inside the backward
+    # pass (NablaMimic kappa 3; TrustMimic caps per-rollout gradients at 10x the median).
+    imag_std: float = 0.0
+    cot_clip: float = 0.0
     unc_coef: float = 0.0
     latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)

@@ -427,6 +427,35 @@ per-type counts are 14-35 (stones 73-90): treat differences below ~20 points as 
   reproducible (simulator nondeterminism), but world-model losses at matched steps agree within about 1-3%.
 
 
+### 18b. Long run of the model-side recipe, and four degradation tests (molab, 1 GPU, 2048 envs)
+
+- **`long1`:** from scratch, 12,000-iteration plan, `wm.pred_horizon=8 wm.ens=4 ac.unc_coef=1.0 ac.latent_noise=0.02`, eval
+  every 500 iterations (256 episodes), stopped at 10,000. It rose to 64.5% at 3,000 (best), stayed at 56-65% to 7,000, fell
+  to 47-53% at 7,500-9,000, dipped to 34% at 9,500 and recovered to 52.7% at 10,000. So the ensemble penalty plus latent
+  noise did **not** prevent the late degradation: it is milder than the baseline's, but the peak is also lower (about
+  65% against about 75% at 2,000 for the earlier cluster baseline; the runs differ in setup, so this is not a clean comparison).
+- **Tests resumed from `long1`'s iteration-7,000 checkpoint** (the last point before the decline; each arm restarts with an
+  empty replay buffer; one run per arm), re-evaluated on 1,024 episodes:
+
+  | run | 9,000 | 9,500 | 10,000 / final | mean |
+  |---|---|---|---|---|
+  | control (`long1`, not resumed) | 56.0% | 35.3% | 52.4% | 47.9% |
+  | A: `train.replay_capacity=300` (fresh data, TGI/SuperMimic style) | 51.9% | 45.8% | 39.1% | 45.6% |
+  | B: `ac.imag_std=0.2` (imagination noise, TGI) | 59.5% | 59.8% | 47.4% | 55.5% |
+  | C: `ac.cot_clip=10` (gradient cap at 10x the median) | 43.5% | 33.6% | 40.6% | 39.2% |
+
+  A short replay buffer and the gradient cap did not help (C is the worst). Imagination noise 0.2 held about 60% for longer
+  but ended below the control at 10,000, so it delays the decline at best. Single evals at 256 episodes swung by 10-20
+  points between neighbouring checkpoints (for example arm B: 61.3% at 8,000, 38.7% at 8,500), so conclusions need the
+  1,024-episode numbers and several checkpoints. `ac.cot_clip` here is the per-sample, per-step NablaMimic-style clip,
+  not TrustMimic's per-rollout cap. Not tried: a TGI-style touchdown gradient cut, a finer terrain input, real-simulator
+  gradients for the first steps.
+- **Earlier in this section:** `wm.pred_horizon=32` (also tested from scratch with all the other fixes) prevents learning
+  (0-0.8% success through 2,000 iterations).
+- **Video:** `python -m jpw.video --ckpt <ckpt> --out policy.mp4 [--tiles type:level ...]` renders the EMA policy on chosen
+  tiles (red sphere = goal). The default render was almost black (no light in the scene, dark floor); the script now
+  brightens the headlight and floor (render-only).
+
 ### 19. What comparable systems use, from their code (read via web-fetch summaries, not verbatim; details unverified)
 
 Papers and code: TGI 2611.41771 ([code](https://github.com/leggedrobotics/terrain-grounded-imagination)), SuperMimic 2610.28480
