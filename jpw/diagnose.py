@@ -21,13 +21,14 @@ import jax.numpy as jnp
 import numpy as np
 
 from jpw import checkpoint, go1_state
+from jpw import goal_task as gt
 from jpw.collect import make_collect
 from jpw.envs import make_env
 from jpw.eval import evaluate
 from jpw.models import WorldModel
 
 
-def model_diag(path: str, n: int = 256, T: int = 72, H: int = 32, starts=(0, 8, 16, 24, 32), seed: int = 0):
+def model_diag(path: str, n: int = 1024, T: int = 72, H: int = 32, starts=(0, 8, 16, 24, 32), seed: int = 0):
     cfg, spec, agent, ts, meta = checkpoint.load(path)
     if cfg.wm.foot_feat:
         raise ValueError("model_diag supports foot_feat == 0 only")
@@ -49,7 +50,8 @@ def model_diag(path: str, n: int = 256, T: int = 72, H: int = 32, starts=(0, 8, 
     tgt = go1_state.phys_targets(obs[..., :go1_state.OBS_DIM], aux)                 # [T, N, P]
     nom = agent._nom
     res = {k: [] for k in ("err1", "err8", "err32", "unc1", "unc32", "imag", "real", "surv_i", "surv_r", "ens")}
-    gt = {}
+    gns = {}
+    drift = {}
     grp = {name: [] for name in go1_state.NAMES}
     for t0 in starts:
         alive_k = jnp.cumprod(1.0 - done[t0:t0 + H], 0)                              # alive after step k (done at k kills)
@@ -75,27 +77,56 @@ def model_diag(path: str, n: int = 256, T: int = 72, H: int = 32, starts=(0, 8, 
             grp[name].append(mean(jnp.sqrt(jnp.mean(sl ** 2, -1)), valid_k[H - 1]))
         key, k = jax.random.split(key)
         zs, zl, rs, cs, *_ = agent._rollout(ts, ts.actor, z0, obs[t0], aux[t0], jax.random.split(k, H))
-        if t0 == starts[0]:                                 # per-sample gradient of the imagined return w.r.t. z0
-            for Hg in (8, 32):
-                kk = jax.random.split(k, Hg)
-                disc = 0.99 ** jnp.arange(Hg)[:, None]
+        for Hg in (8, 32):                                   # per-sample gradient of the imagined return w.r.t. z0
+            kk = jax.random.split(k, Hg)
+            disc = 0.99 ** jnp.arange(Hg)[:, None]
 
-                def ret(z):
-                    _, _, r_, *_ = agent._rollout(ts, ts.actor, z, obs[t0], aux[t0], kk)
-                    return jnp.sum(disc * r_)
+            def ret(z):
+                _, _, r_, *_ = agent._rollout(ts, ts.actor, z, obs[t0], aux[t0], kk)
+                return jnp.sum(disc * r_)
 
-                gn = jnp.sqrt(jnp.sum(jax.grad(ret)(z0) ** 2, -1))
-                q = np.asarray(jnp.percentile(gn, jnp.array([50.0, 90.0, 99.0, 99.9])))
-                res[f"gt{Hg}"] = [float(q[0]), float(q[1]), float(q[2]), float(q[3]), float(gn.max()), float(jnp.mean(gn))]
+            gns.setdefault(Hg, []).append(jnp.sqrt(jnp.sum(jax.grad(ret)(z0) ** 2, -1)))
+        # pose-integration drift: roll the model with the REAL actions but integrate the pose from decoded velocities and
+        # query the terrain at that pose (exactly what imagination does); compare to the real pose and gravity
+        gr_, hm_fn = agent.task, agent.hm_fn
+        pos_i, yaw_i = aux[t0][..., :3], gt.yaw_from_quat(aux[t0][..., 3:7])
+        tf0 = go1_state.split(tgt[t0])
+
+        def dbody(c, xs):
+            z, pos_, yaw_ = c
+            a, kk_ = xs
+            tf_ = hm_fn(pos_, yaw_).reshape(n, -1)
+            z1 = agent.wm.apply(ts.wm, z, a, tf_, method=WorldModel.step)
+            p1 = go1_state.split(agent.decode_phys(ts.wm, z1))
+            pos1, yaw1 = gt.pose_step(pos_, yaw_, p1["linvel"], p1["gravity"], p1["gyro"], gr_.dt)
+            return (z1, pos1, yaw1), (pos1, yaw1, p1["gravity"], tf_)
+
+        _, (pos_f, yaw_f, g_f, tf_f) = jax.lax.scan(dbody, (z0, pos_i, yaw_i), (act[t0:t0 + H], jnp.arange(H)))
+        pos_r = aux[t0 + 1:t0 + H + 1][..., :3]
+        yaw_r = gt.yaw_from_quat(aux[t0 + 1:t0 + H + 1][..., 3:7])
+        g_r = go1_state.split(tgt[t0 + 1:t0 + H + 1])["gravity"]
+        dxy = jnp.linalg.norm(pos_f[..., :2] - pos_r[..., :2], axis=-1)
+        dz = jnp.abs(pos_f[..., 2] - pos_r[..., 2])
+        dyaw = jnp.abs(gt.wrap_angle(yaw_f - yaw_r))
+        dg = jnp.linalg.norm(g_f - g_r, axis=-1)
+        hm_real = hm[t0:t0 + H].reshape(H, n, -1)
+        dh = jnp.mean(jnp.abs(tf_f - hm_real), -1)
+        for kk_, nm in ((7, "8"), (15, "16"), (H - 1, "32")):
+            for q, v in (("dxy", dxy), ("dz", dz), ("dyaw", dyaw), ("dg", dg), ("dhm", dh)):
+                drift.setdefault(q + nm, []).append(mean(v[kk_], valid_k[kk_]))
         surv_i = jnp.prod(cs, 0)
         ok = alive_k[-1] > 0                                                         # real episode survived all H steps
         real = jnp.sum(rew[t0:t0 + H], 0)
         res["imag"].append(float(jnp.sum(jnp.where(ok, rs.sum(0), 0)) / jnp.maximum(ok.sum(), 1)))
         res["real"].append(float(jnp.sum(jnp.where(ok, real, 0)) / jnp.maximum(ok.sum(), 1)))
         res["surv_i"].append(float(surv_i.mean())); res["surv_r"].append(float(ok.mean()))
-    gt = {k: res.pop(k) for k in list(res) if k.startswith("gt")}
     r = {k: float(np.mean(v)) for k, v in res.items() if v}
-    r["gt"] = gt
+    r["drift"] = {k: float(np.mean(v)) for k, v in drift.items()}
+    r["gt"] = {}
+    for Hg, lst in gns.items():
+        gn = jnp.concatenate(lst)
+        q = np.asarray(jnp.percentile(gn, jnp.array([50.0, 90.0, 99.0, 99.9])))
+        r["gt"][f"gt{Hg}"] = [float(q[0]), float(q[1]), float(q[2]), float(q[3]), float(gn.max()), float(jnp.mean(gn))]
     g = {k: float(np.mean(v)) for k, v in grp.items()}
     return meta, r, g
 
@@ -104,15 +135,16 @@ def eval_diag(path: str, episodes: int, seeds=(0, 1)):
     cfg, spec, agent, ts, meta = checkpoint.load(path)
     ecfg = copy.deepcopy(cfg)
     ecfg.env.num_envs, ecfg.env.domain_randomization, ecfg.env.hmap_noise = 512, False, 0.0
-    vals, bt, bl = [], {}, None
+    vals, bt, bl, why, neps = [], {}, None, np.zeros(5), 0
     for s in seeds:
         res = evaluate(ecfg, agent, ts, spec, episodes, seed=1000 + s)
         vals.append(res["goal_success_rate"])
+        why += np.asarray(res["why"]); neps += res["episodes"]
         for k, (n_, ok) in res["by_type"].items():
             a, b = bt.get(k, (0.0, 0.0)); bt[k] = (a + n_, b + ok)
         lv = res["by_level"]
         bl = lv if bl is None else [(a + n_, b + ok) for (a, b), (n_, ok) in zip(bl, lv)]
-    return meta, vals, (bt, bl)
+    return meta, vals, (bt, bl, why / max(neps, 1))
 
 
 def main(argv=None):
@@ -123,9 +155,10 @@ def main(argv=None):
     args = p.parse_args(argv)
     for path in args.ckpts:
         if not args.no_eval:
-            meta, vals, (bt, bl) = eval_diag(path, args.episodes)
+            meta, vals, (bt, bl, why) = eval_diag(path, args.episodes)
             print(f"EVAL    {path} it={meta['it']} success={[round(float(v), 3) for v in vals]} mean={np.mean(vals):.3f}", flush=True)
             print("TYPES   it=%d " % meta["it"] + " ".join(f"{k}={ok / max(n_, 1):.2f}" for k, (n_, ok) in bt.items()), flush=True)
+            print("ENDEDBY it=%d " % meta["it"] + " ".join(f"{k}={v:.3f}" for k, v in zip(("tilt", "belly", "fell", "left_tile", "base_done"), why)), flush=True)
             print("LEVELS  it=%d " % meta["it"] + " ".join(f"L{i}={ok / max(n_, 1):.2f}" for i, (n_, ok) in enumerate(bl)), flush=True)
         meta, r, g = model_diag(path)
         print(f"MODEL   it={meta['it']} err@1={r['err1']:.3f} err@8={r['err8']:.3f} err@32={r['err32']:.3f} "
@@ -133,6 +166,9 @@ def main(argv=None):
         for hk, q in r.get("gt", {}).items():
             print(f"GRADTAIL it={meta['it']} {hk}: |dR/dz0| median={q[0]:.3g} p90={q[1]:.3g} p99={q[2]:.3g} p99.9={q[3]:.3g} max={q[4]:.3g} "
                   f"mean={q[5]:.3g} tail(p99.9/median)={q[3] / max(q[0], 1e-12):.1f}", flush=True)
+        dr = r["drift"]
+        print(f"DRIFT   it={meta['it']} " + " ".join(f"{nm}: xy={dr['dxy' + nm]:.3f}m z={dr['dz' + nm]:.3f}m yaw={dr['dyaw' + nm]:.3f} "
+              f"grav={dr['dg' + nm]:.3f} hmap={dr['dhm' + nm]:.3f} |" for nm in ("8", "16", "32")), flush=True)
         print("        err@32 by group: " + " ".join(f"{k}={v:.2f}" for k, v in g.items()), flush=True)
         print(f"IMAGINE it={meta['it']} imag_reward_sum={r['imag']:.2f} real_reward_sum={r['real']:.2f} "
               f"imag/real={r['imag'] / max(abs(r['real']), 1e-6):.2f} survival imagined={r['surv_i']:.3f} real={r['surv_r']:.3f}", flush=True)

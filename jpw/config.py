@@ -88,6 +88,9 @@ class ACCfg:
     # the 3 x 3 patch under the foot deviates from the centre by more than cut_eps m, the imagined state is detached.
     cut_eta: float = 0.0
     cut_eps: float = 0.03
+    # tile_term: include the env's tile-exit termination/penalty in the imagined reward (the tile centre is recovered
+    # from the start position: tiles sit on an 8 m grid). Off = the original imagination, which ignores tile exits.
+    tile_term: bool = False
     unc_coef: float = 0.0
     latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)

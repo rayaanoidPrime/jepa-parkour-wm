@@ -13,6 +13,7 @@ from flax import struct
 
 from jpw import go1_state, replay
 from jpw import goal_task as gt
+from jpw import terrain_grid as tg
 from jpw.config import Config
 from jpw.models import Actor, Critic, WorldModel, sample_tanh, symlog
 from jpw.spec import Spec
@@ -329,6 +330,9 @@ class Agent:
             return jnp.concatenate([gt.goal_features(pos, yaw, gxy, gyaw, tl), tf], -1), tf
 
         a_cfg = self.cfg.ac
+        tile_xy = None
+        if a_cfg.tile_term:  # tiles are 8 m squares on a grid with centres at (i + 0.5) * TILE
+            tile_xy = (jnp.floor(pos0[..., :2] / tg.TILE) + 0.5) * tg.TILE
 
         def body(carry, k):
             k, k_n = jax.random.split(k)
@@ -360,7 +364,8 @@ class Agent:
                    "feet_vel": p1["feet_vel"]}
             pos1, yaw1 = gt.pose_step(pos, yaw, nxt["linvel"], nxt["g"], nxt["gyro"], dt)
             tl1 = tl - dt
-            r, d, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob)
+            r, d, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob,
+                                tile_xy=tile_xy)
             r = r - a_cfg.unc_coef * unc
             nxt_carry = (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1, sg(c_prob))
             cut = jnp.zeros(nb)
