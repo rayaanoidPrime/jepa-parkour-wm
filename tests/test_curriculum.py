@@ -44,3 +44,12 @@ def test_ema_update_and_logging():
     assert s.n[1] == 2 and s.n[3] == 1 and 0.0 < s.p[1] < 1.0 and s.p[3] == 1.0
     d = s.log_dict()
     assert "cur/mean_level" in d and "cur/success_a" in d and all(np.isfinite(list(d.values())))
+
+
+def test_uniform_mix_keeps_a_floor_on_every_level_and_sums_to_one():
+    s = _sampler(uniform_mix=0.5)
+    s.update(np.zeros(200, np.int64), np.ones(200))            # type a level 0 solved: guided weights pile up elsewhere
+    w = s.weights().reshape(6, 2)
+    assert abs(w.sum() - 1.0) < 1e-9
+    assert np.all(w[:, 0] >= 0.5 * 0.7 / 6 - 1e-12) and np.all(w[:, 1] >= 0.5 * 0.3 / 6 - 1e-12)
+    assert np.allclose(_sampler(uniform_mix=1.0).weights().reshape(6, 2).sum(0), [0.7, 0.3])

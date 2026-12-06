@@ -59,3 +59,21 @@ Read: TGI 2611.41771 (full text), ∇Mimic 2610.41654 (full text, key sections 4
 - BIRD (NeurIPS 2020): analytic-gradient policy search exploits compounding multi-step model error; its fix retrains the WM, not applicable to a frozen WM. Dreamer exploitation preprint: weak evidence, KL-collapse indicator not applicable.
 
 Implication: our update (Adam on raw gradients, elementwise clip 0.1, beta2 0.95) is the setting ∇Mimic shows collapses when a few samples dominate. Highest-value test: ac.cot_clip=3 (per-sample, median-relative) and a fixed-radian step size; second: lr decay; third: refit the WM during AC training and horizon 16.
+
+## Round 1 result (AMD job 7466, 8000 iterations from scratch, control recipe; success % on 1024-episode evals every 500 its)
+
+| run | change | peak (it) | 6000 | 6500 | 7000 | 7500 |
+|---|---|---|---|---|---|---|
+| A0 | baseline, seed 1 | 73.0 (6000) | 73.0 | 60.5 | 61.3 | 42.2 |
+| A5 | baseline, seed 2 | 70.3 (2500) | 62.9 | 56.6 | 69.9 | 43.8 |
+| A1 | ac.cot_clip=3 | 71.1 (5500) | 68.4 | 49.6 | 54.3 | 43.4 |
+| A2 | train.lr_decay_iters=8000 | 60.5 (3500) | 57.8 | 49.6 | 53.5 | 45.7 |
+| A3 | ac.horizon=16 | 53.5 (6000) | 53.5 | 48.0 | 52.7 | 50.8 |
+| A4 | env.curriculum=false | 79.7 (6000) | 79.7 | 68.0 | 77.7 | 71.1 |
+
+Reading: the decline is late (>= 6500 its), noisy, and appears in the four runs that use the success-guided curriculum with horizon 32
+(A0, A5, A1, A2), all ending 42-46% at 7500. Gradient clipping (A1) and lr decay (A2) did NOT prevent it. Horizon 16 is lower overall (about 50%)
+and flat. Curriculum off (A4) is the best arm and held 68-80% over 4500-7500 (one seed). Hypothesis: the success-guided sampler drifts to harder
+levels as the policy improves (cur/mean_level rises, see logs) and training data / gradients concentrate on hard tiles, while the eval is uniform.
+Round 2 (job 7505) tests this: curriculum off seeds 2,3 (B0,B1), baseline seed 3 (B2), uniform mix 0.5 (B3,B4; new env.sgs_uniform_mix), temperature 8 (B5),
+plus per-type/level diagnostics of A0/A4 checkpoints (logs/diag_r1.log). Sandbox C1-C3 repeat curriculum off / mix 0.5 / target 0.5 to ~4k its.

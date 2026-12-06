@@ -19,11 +19,13 @@ import numpy as np
 
 class SuccessGuidedSampler:
     def __init__(self, num_levels: int, type_names: tuple, prior: np.ndarray, window: int = 16, target: float = 0.8,
-                 kappa: float = 5.0, temperature: float = 2.0, eps: float = 1e-8, neighbor: float = 0.25):
+                 kappa: float = 5.0, temperature: float = 2.0, eps: float = 1e-8, neighbor: float = 0.25,
+                 uniform_mix: float = 0.0):
         self.L, self.T, self.names = num_levels, len(type_names), tuple(type_names)
         self.prior = np.asarray(prior, np.float64) / np.sum(prior)
         self.alpha, self.target, self.kappa = 1.0 / window, target, kappa
         self.temp, self.eps, self.neighbor = max(temperature, 1.0), eps, neighbor
+        self.mix = float(uniform_mix)                # share of the sampling mass spread uniformly over levels
         self.p = np.zeros(num_levels * self.T)       # success EMA per cell
         self.n = np.zeros(num_levels * self.T)       # episodes seen per cell
 
@@ -61,6 +63,7 @@ class SuccessGuidedSampler:
         logits -= logits.max(0, keepdims=True)
         sm = np.exp(logits)
         sm /= sm.sum(0, keepdims=True)                 # softmax over levels, per type
+        sm = (1.0 - self.mix) * sm + self.mix / self.L
         out = sm * self.prior[None, :]
         return (out / out.sum()).reshape(-1)
 

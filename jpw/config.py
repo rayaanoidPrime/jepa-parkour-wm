@@ -25,6 +25,7 @@ class EnvCfg:
     sgs_neighbor: float = 0.25
     sgs_kappa: float = 5.0
     sgs_temperature: float = 2.0
+    sgs_uniform_mix: float = 0.0   # share of tile sampling mass spread uniformly over levels (0 = pure success-guided)
 
 
 @dataclass

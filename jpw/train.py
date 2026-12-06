@@ -95,7 +95,8 @@ def main(argv=None):
         grid = base_env._grid
         e = cfg.env
         sampler = SuccessGuidedSampler(grid.num_levels, grid.types, grid.prior(), e.sgs_window, e.sgs_target,
-                                       e.sgs_kappa, e.sgs_temperature, neighbor=e.sgs_neighbor)
+                                       e.sgs_kappa, e.sgs_temperature, neighbor=e.sgs_neighbor,
+                                       uniform_mix=e.sgs_uniform_mix)
 
         def set_weights(es, w):  # per-env copy of the curriculum weights, read by FreshAutoReset at every respawn
             cur = jnp.broadcast_to(jnp.asarray(w, jnp.float32), (n, len(w)))
