@@ -77,3 +77,26 @@ and flat. Curriculum off (A4) is the best arm and held 68-80% over 4500-7500 (on
 levels as the policy improves (cur/mean_level rises, see logs) and training data / gradients concentrate on hard tiles, while the eval is uniform.
 Round 2 (job 7505) tests this: curriculum off seeds 2,3 (B0,B1), baseline seed 3 (B2), uniform mix 0.5 (B3,B4; new env.sgs_uniform_mix), temperature 8 (B5),
 plus per-type/level diagnostics of A0/A4 checkpoints (logs/diag_r1.log). Sandbox C1-C3 repeat curriculum off / mix 0.5 / target 0.5 to ~4k its.
+
+## Round 2 so far (2026-12-07): curriculum off holds; clip / lr decay do not help
+
+Success % (1024-episode evals). Round 1 (curriculum on, h=32): A0 42.2, A5 43.8, A1 (cot_clip=3) 43.4, A2 (lr decay) 45.7 at it=7500.
+
+| run | change | 6000 | 6500 | 7000 | 7500 |
+|---|---|---|---|---|---|
+| A4 | curriculum off, seed 1 | 79.7 | 68.0 | 77.7 | 71.1 |
+| C1 | curriculum off, seed 4 | 84.0 | 72.3 | 80.9 | 76.2 |
+| C3 | sgs_target=0.5 | 82.0 | 75.0 | 80.9 | 71.1 |
+| B4 | sgs_uniform_mix=0.5 | 79.3 | 64.5 | 79.7 | 68.0 |
+| C2 | sgs_uniform_mix=0.5 (seed 3) | 76.6 | 61.7 | 72.7 | 66.8 |
+| B5 | sgs_temperature=8 | 80.1 | 74.6 | 73.8 | - |
+| B1 | curriculum off, seed 3 | at it=5500: 78.1 (slow run) | | | |
+
+Checkpoint diagnostics at it=7500 (fresh 2 x 1024-episode evals): curriculum on A0 46.2, A5 46.8; curriculum off A4 68.6, C1 77.0.
+Curriculum-off checkpoints keep stairs_down 85-93, gap 74-94, boxes 74-89, rough 75-81, tilt 11-14%; curriculum-on checkpoints lose these (stairs_down 37-53, gap 35-39, tilt 34-42%).
+Model: err@32 2.94/2.90 (off) vs 3.56/3.83 (on); imagined xy drift at 32 steps 0.47/0.38 m vs 0.81/2.12 m; imagined vs real survival 0.979/0.936 and 0.991/0.926 vs 0.937/0.749 and 0.952/0.489.
+
+Conclusion so far: the late degradation tracks the success-guided curriculum (4/4 curriculum-on runs collapse by it=7500; 2/2 diagnosed curriculum-off runs do not).
+Gradient clipping and lr decay did not help. Partial mixes / flatter sampling (target 0.5, mix 0.5, temperature 8) give 67-71% at 7500 (single seeds): intermediate.
+Open: matched pair D1 (curriculum on, seed 4) vs C1; more curriculum-off seeds (D2 seed 5, B0/B1 on AMD are slow); whether the curriculum acts through the replay/model data mix or directly.
+Caveat: round-1 and round-2 baselines come from different machines (AMD vs sandbox); D1 gives the same-machine baseline.

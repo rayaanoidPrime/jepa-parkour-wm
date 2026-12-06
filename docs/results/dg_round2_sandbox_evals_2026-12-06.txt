@@ -4,18 +4,55 @@ C1 EVAL it=1500 success=0.633 return=100.3 (best 0.633)
 C1 EVAL it=2000 success=0.766 return=125.1 (best 0.766)
 C1 EVAL it=2500 success=0.762 return=136.0 (best 0.766)
 C1 EVAL it=3000 success=0.750 return=136.1 (best 0.766)
+C1 EVAL it=3500 success=0.754 return=137.8 (best 0.766)
+C1 EVAL it=4000 success=0.711 return=128.2 (best 0.766)
+C1 EVAL it=4500 success=0.750 return=133.6 (best 0.766)
+C1 EVAL it=5000 success=0.715 return=127.1 (best 0.766)
+C1 EVAL it=5500 success=0.750 return=136.0 (best 0.766)
+C1 EVAL it=6000 success=0.840 return=157.8 (best 0.840)
+C1 EVAL it=6500 success=0.723 return=133.1 (best 0.840)
+C1 EVAL it=7000 success=0.809 return=150.2 (best 0.840)
+C1 EVAL it=7500 success=0.762 return=141.3 (best 0.840)
 C2 EVAL it=500 success=0.434 return=60.3 (best 0.434)
 C2 EVAL it=1000 success=0.520 return=73.5 (best 0.520)
 C2 EVAL it=1500 success=0.641 return=102.9 (best 0.641)
 C2 EVAL it=2000 success=0.734 return=127.3 (best 0.734)
 C2 EVAL it=2500 success=0.684 return=123.0 (best 0.734)
 C2 EVAL it=3000 success=0.699 return=129.2 (best 0.734)
+C2 EVAL it=3500 success=0.711 return=129.2 (best 0.734)
+C2 EVAL it=4000 success=0.715 return=132.9 (best 0.734)
+C2 EVAL it=4500 success=0.684 return=126.1 (best 0.734)
+C2 EVAL it=5000 success=0.641 return=114.3 (best 0.734)
+C2 EVAL it=5500 success=0.797 return=144.7 (best 0.797)
+C2 EVAL it=6000 success=0.766 return=144.6 (best 0.797)
+C2 EVAL it=6500 success=0.617 return=111.8 (best 0.797)
+C2 EVAL it=7000 success=0.727 return=136.3 (best 0.797)
+C2 EVAL it=7500 success=0.668 return=121.8 (best 0.797)
 C3 EVAL it=500 success=0.000 return=14.8 (best 0.000)
 C3 EVAL it=1000 success=0.250 return=28.9 (best 0.250)
 C3 EVAL it=1500 success=0.594 return=99.4 (best 0.594)
 C3 EVAL it=2000 success=0.586 return=99.9 (best 0.594)
 C3 EVAL it=2500 success=0.637 return=113.0 (best 0.637)
 C3 EVAL it=3000 success=0.688 return=125.5 (best 0.688)
-18:22
+C3 EVAL it=3500 success=0.672 return=123.2 (best 0.688)
+C3 EVAL it=4000 success=0.777 return=144.1 (best 0.777)
+C3 EVAL it=4500 success=0.785 return=147.3 (best 0.785)
+C3 EVAL it=5000 success=0.711 return=132.4 (best 0.785)
+C3 EVAL it=5500 success=0.773 return=138.9 (best 0.785)
+C3 EVAL it=6000 success=0.820 return=155.2 (best 0.820)
+C3 EVAL it=6500 success=0.750 return=131.6 (best 0.820)
+C3 EVAL it=7000 success=0.809 return=150.7 (best 0.820)
+C3 EVAL it=7500 success=0.711 return=126.8 (best 0.820)
+EVAL    /marimo/runs/C1/ckpt_0007500.pkl it=7500 success=[0.755, 0.785] mean=0.770
+TYPES   it=7500 stairs_down=0.93 stairs_up=0.68 boxes=0.89 rough=0.81 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.00 climb_up=0.40 climb_down=0.90 gap=0.94
+ENDEDBY it=7500 tilt=0.143 belly=0.099 fell=0.000 left_tile=0.000 base_done=0.002
+LEVELS  it=7500 L0=0.92 L1=0.93 L2=0.89 L3=0.82 L4=0.79 L5=0.74 L6=0.73 L7=0.68 L8=0.61 L9=0.58
+MODEL   it=7500 err@1=1.600 err@8=2.333 err@32=2.904 unc@1=0.071 unc@32=0.073
+DRIFT   it=7500 8: xy=0.053m z=0.016m yaw=0.056 grav=0.093 hmap=0.021 | 16: xy=0.120m z=0.022m yaw=0.122 grav=0.139 hmap=0.032 | 32: xy=0.379m z=0.030m yaw=0.235 grav=0.187 hmap=0.044 |
+IMAGINE it=7500 imag_reward_sum=2.13 real_reward_sum=-1.30 imag/real=1.64 survival imagined=0.991 real=0.926
+EVAL    /marimo/runs/C1/ckpt_final.pkl it=7999 success=[0.804, 0.809] mean=0.806
+TYPES   it=7999 stairs_down=0.92 stairs_up=0.72 boxes=0.94 rough=0.88 slope_down=0.99 slope_up=0.99 flat=1.00 stones=0.01 climb_up=0.55 climb_down=0.96 gap=0.97
+ENDEDBY it=7999 tilt=0.110 belly=0.094 fell=0.000 left_tile=0.000 base_done=0.005
+LEVELS  it=7999 L0=0.93 L1=0.93 L2=0.91 L3=0.85 L4=0.85 L5=0.78 L6=0.77 L7=0.73 L8=0.64 L9=0.65
 
 
