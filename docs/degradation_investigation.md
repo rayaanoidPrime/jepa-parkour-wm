@@ -49,3 +49,13 @@ Tests (jpw.diagnose GRADAGREE: cosine between actor gradients on two batches / s
 per-sample gradient clip (ac.cot_clip=3), actor lr decay (train.lr_decay_iters), lower actor lr, larger ac.batch.
 Code added meanwhile: ac.tile_term (tile-exit termination in imagination), diagnose.py (type/level success, ended-by, gradient tail,
 pose drift, gradient agreement), unit tests for both.
+
+## Literature read in full (2026-12-06, no sandbox access)
+
+Read: TGI 2611.41771 (full text), ∇Mimic 2610.41654 (full text, key sections 4-5), BIRD 2010.12142 (sections 1-5 verbatim), DreamerV3 exploitation preprint (single author, unreviewed). None reports our exact symptom (success peak, then decline).
+
+- TGI (H=32, W=8, same as ours): no late-training decline reported (20k 82.6% -> 40k 86.5%). Differences from ours: Muon optimiser, lr decayed 4x->1x over the first 1700 iterations, EMA policy beta=0.995, gradient cut at poorly supported touchdowns (eta=0.3) + likelihood-ratio term, world model REFIT during training (buffer 200 steps/env), no gravity curriculum because the WM "cannot track dynamics that change over training". Horizon table (20k its): H8 56.8, H16 78.0, H32 82.6, H64 78.3 success.
+- ∇Mimic: heavy-tailed per-sample action gradient (p99.9 = 25-37x median, max ~1350x) is the same tail we measured (60-700x). Fix is a PAIR: (a) per-sample cotangent clip at kappa=3 x batch median inside the backward pass, (b) PODS-style update: clipped gradient -> action target a + eta*g/RMS(g) with fixed RMS step eta in radians, regressed with separate Adam. Without clipping every seed collapsed within ~100 updates because a few samples dominate the RMS and every other sample's step shrinks to ~0. Window 32 is borderline; 64 stable. Learned-model gradients DAMP the tail (p99.9 16-21x vs 24-31x exact) and agree with exact gradients on the bulk (cos 0.9) but not on the largest 0.1%.
+- BIRD (NeurIPS 2020): analytic-gradient policy search exploits compounding multi-step model error; its fix retrains the WM, not applicable to a frozen WM. Dreamer exploitation preprint: weak evidence, KL-collapse indicator not applicable.
+
+Implication: our update (Adam on raw gradients, elementwise clip 0.1, beta2 0.95) is the setting ∇Mimic shows collapses when a few samples dominate. Highest-value test: ac.cot_clip=3 (per-sample, median-relative) and a fixed-radian step size; second: lr decay; third: refit the WM during AC training and horizon 16.
