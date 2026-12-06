@@ -1,0 +1,15 @@
+S1 EVAL it=500 success=0.250 return=59.0 (best 0.250)
+S1 EVAL it=1000 success=0.301 return=33.8 (best 0.301)
+S1 EVAL it=1500 success=0.547 return=55.1 (best 0.547)
+S1 EVAL it=2000 success=0.555 return=93.5 (best 0.555)
+S1 EVAL it=2500 success=0.668 return=122.4 (best 0.668)
+S1 EVAL it=3000 success=0.672 return=125.2 (best 0.672)
+S2 EVAL it=500 success=0.008 return=34.2 (best 0.008)
+S2 EVAL it=1000 success=0.473 return=78.1 (best 0.473)
+S2 EVAL it=1500 success=0.641 return=102.4 (best 0.641)
+S2 EVAL it=2000 success=0.660 return=115.8 (best 0.660)
+S2 EVAL it=2500 success=0.684 return=125.1 (best 0.684)
+S2 EVAL it=3000 success=0.633 return=115.6 (best 0.684)
+08:26
+
+
