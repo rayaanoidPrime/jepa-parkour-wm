@@ -1,0 +1,21 @@
+C1 EVAL it=500 success=0.000 return=5.7 (best 0.000)
+C1 EVAL it=1000 success=0.430 return=64.3 (best 0.430)
+C1 EVAL it=1500 success=0.633 return=100.3 (best 0.633)
+C1 EVAL it=2000 success=0.766 return=125.1 (best 0.766)
+C1 EVAL it=2500 success=0.762 return=136.0 (best 0.766)
+C1 EVAL it=3000 success=0.750 return=136.1 (best 0.766)
+C2 EVAL it=500 success=0.434 return=60.3 (best 0.434)
+C2 EVAL it=1000 success=0.520 return=73.5 (best 0.520)
+C2 EVAL it=1500 success=0.641 return=102.9 (best 0.641)
+C2 EVAL it=2000 success=0.734 return=127.3 (best 0.734)
+C2 EVAL it=2500 success=0.684 return=123.0 (best 0.734)
+C2 EVAL it=3000 success=0.699 return=129.2 (best 0.734)
+C3 EVAL it=500 success=0.000 return=14.8 (best 0.000)
+C3 EVAL it=1000 success=0.250 return=28.9 (best 0.250)
+C3 EVAL it=1500 success=0.594 return=99.4 (best 0.594)
+C3 EVAL it=2000 success=0.586 return=99.9 (best 0.594)
+C3 EVAL it=2500 success=0.637 return=113.0 (best 0.637)
+C3 EVAL it=3000 success=0.688 return=125.5 (best 0.688)
+18:22
+
+
