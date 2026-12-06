@@ -1,0 +1,47 @@
+7505 RUNNING 1:02:45
+B0 500 0.180 1000 0.551 
+B1 500 0.008 1000 0.410 
+B2 
+B3 500 0.094 
+B4 500 0.141 
+B5 500 0.309 
+EVAL    runs/A0/ckpt_best.pkl it=6000 success=[0.601, 0.615] mean=0.608
+TYPES   it=6000 stairs_down=0.67 stairs_up=0.41 boxes=0.59 rough=0.56 slope_down=0.99 slope_up=0.95 flat=0.96 stones=0.00 climb_up=0.32 climb_down=0.60 gap=0.73
+ENDEDBY it=6000 tilt=0.206 belly=0.200 fell=0.000 left_tile=0.008 base_done=0.020
+LEVELS  it=6000 L0=0.87 L1=0.79 L2=0.78 L3=0.70 L4=0.66 L5=0.56 L6=0.58 L7=0.47 L8=0.35 L9=0.28
+MODEL   it=6000 err@1=1.840 err@8=2.630 err@32=3.377 unc@1=0.078 unc@32=0.078
+GRADTAIL it=6000 gt8: |dR/dz0| median=0.506 p90=1.16 p99=7.41 p99.9=38.6 max=85.7 mean=0.862 tail(p99.9/median)=76.4
+GRADTAIL it=6000 gt32: |dR/dz0| median=1.04 p90=3.73 p99=64.1 p99.9=645 max=2.12e+03 mean=4.99 tail(p99.9/median)=622.4
+GRADAGREE it=6000 cos(batch A, batch B)=0.315 cos(same batch, new noise)=0.556 |g|=0.052
+DRIFT   it=6000 8: xy=0.081m z=0.018m yaw=0.064 grav=0.104 hmap=0.023 | 16: xy=0.214m z=0.025m yaw=0.144 grav=0.164 hmap=0.034 | 32: xy=0.666m z=0.050m yaw=0.306 grav=0.297 hmap=0.061 |
+IMAGINE it=6000 imag_reward_sum=-0.14 real_reward_sum=-4.13 imag/real=-0.03 survival imagined=0.951 real=0.865
+EVAL    runs/A0/ckpt_0007500.pkl it=7500 success=[0.448, 0.476] mean=0.462
+TYPES   it=7500 stairs_down=0.37 stairs_up=0.12 boxes=0.46 rough=0.44 slope_down=0.84 slope_up=0.86 flat=0.98 stones=0.00 climb_up=0.24 climb_down=0.47 gap=0.39
+ENDEDBY it=7500 tilt=0.341 belly=0.228 fell=0.000 left_tile=0.010 base_done=0.025
+LEVELS  it=7500 L0=0.79 L1=0.73 L2=0.66 L3=0.55 L4=0.45 L5=0.39 L6=0.33 L7=0.30 L8=0.22 L9=0.19
+MODEL   it=7500 err@1=1.812 err@8=2.647 err@32=3.560 unc@1=0.075 unc@32=0.078
+GRADTAIL it=7500 gt8: |dR/dz0| median=0.627 p90=1.99 p99=22.8 p99.9=64.3 max=171 mean=1.55 tail(p99.9/median)=102.5
+GRADTAIL it=7500 gt32: |dR/dz0| median=1.69 p90=9.86 p99=156 p99.9=789 max=2.43e+03 mean=9.42 tail(p99.9/median)=467.5
+GRADAGREE it=7500 cos(batch A, batch B)=-0.015 cos(same batch, new noise)=0.407 |g|=0.044
+DRIFT   it=7500 8: xy=0.237m z=0.018m yaw=0.073 grav=0.112 hmap=0.022 | 16: xy=0.457m z=0.029m yaw=0.149 grav=0.176 hmap=0.035 | 32: xy=0.810m z=0.045m yaw=0.316 grav=0.308 hmap=0.055 |
+IMAGINE it=7500 imag_reward_sum=-0.17 real_reward_sum=-5.23 imag/real=-0.03 survival imagined=0.937 real=0.749
+EVAL    runs/A5/ckpt_0007500.pkl it=7500 success=[0.455, 0.48] mean=0.468
+TYPES   it=7500 stairs_down=0.53 stairs_up=0.25 boxes=0.42 rough=0.28 slope_down=0.92 slope_up=0.89 flat=0.85 stones=0.01 climb_up=0.38 climb_down=0.36 gap=0.35
+ENDEDBY it=7500 tilt=0.423 belly=0.139 fell=0.000 left_tile=0.011 base_done=0.019
+LEVELS  it=7500 L0=0.78 L1=0.75 L2=0.54 L3=0.56 L4=0.41 L5=0.43 L6=0.32 L7=0.37 L8=0.24 L9=0.25
+MODEL   it=7500 err@1=1.819 err@8=2.702 err@32=3.829 unc@1=0.073 unc@32=0.077
+GRADTAIL it=7500 gt8: |dR/dz0| median=0.48 p90=1.65 p99=55.6 p99.9=83.4 max=109 mean=2.15 tail(p99.9/median)=173.8
+GRADTAIL it=7500 gt32: |dR/dz0| median=0.79 p90=3.76 p99=139 p99.9=769 max=1.23e+03 mean=6.89 tail(p99.9/median)=973.8
+GRADAGREE it=7500 cos(batch A, batch B)=0.104 cos(same batch, new noise)=0.222 |g|=0.025
+DRIFT   it=7500 8: xy=0.825m z=0.024m yaw=0.144 grav=0.124 hmap=0.026 | 16: xy=1.336m z=0.035m yaw=0.275 grav=0.192 hmap=0.041 | 32: xy=2.115m z=0.055m yaw=0.536 grav=0.314 hmap=0.062 |
+IMAGINE it=7500 imag_reward_sum=1.34 real_reward_sum=-5.43 imag/real=0.25 survival imagined=0.952 real=0.489
+EVAL    runs/A4/ckpt_0007500.pkl it=7500 success=[0.677, 0.695] mean=0.686
+TYPES   it=7500 stairs_down=0.85 stairs_up=0.35 boxes=0.74 rough=0.75 slope_down=1.00 slope_up=0.99 flat=0.99 stones=0.00 climb_up=0.35 climb_down=0.85 gap=0.74
+ENDEDBY it=7500 tilt=0.111 belly=0.188 fell=0.000 left_tile=0.003 base_done=0.006
+LEVELS  it=7500 L0=0.88 L1=0.84 L2=0.80 L3=0.80 L4=0.72 L5=0.67 L6=0.63 L7=0.60 L8=0.48 L9=0.42
+MODEL   it=7500 err@1=1.665 err@8=2.446 err@32=2.941 unc@1=0.072 unc@32=0.073
+GRADTAIL it=7500 gt8: |dR/dz0| median=0.419 p90=1.09 p99=5.39 p99.9=20.3 max=71.8 mean=0.696 tail(p99.9/median)=48.4
+GRADTAIL it=7500 gt32: |dR/dz0| median=0.768 p90=3.02 p99=25.7 p99.9=291 max=600 mean=2.61 tail(p99.9/median)=379.3
+GRADAGREE it=7500 cos(batch A, batch B)=0.173 cos(same batch, new noise)=0.512 |g|=0.0548
+DRIFT   it=7500 8: xy=0.086m z=0.014m yaw=0.058 grav=0.104 hmap=0.020 | 16: xy=0.182m z=0.019m yaw=0.130 grav=0.146 hmap=0.029 | 32: xy=0.474m z=0.027m yaw=0.286 grav=0.192 hmap=0.043 |
+IMAGINE it=7500 imag_reward_sum=1.48 real_reward_sum=-1.29 imag/real=1.15 survival imagined=0.979 real=0.936
