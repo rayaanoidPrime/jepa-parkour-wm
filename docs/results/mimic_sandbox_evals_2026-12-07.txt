@@ -31,3 +31,8 @@ repeat. Do not read it as "PPO cannot do this".
 P2 FINAL (PPO, curriculum ON, 1500 its): success 0.000 on every tile, return -9.2 -- same as P1 (curriculum off).
 findings.md #20 records that PPO stayed at 0% for ~2,200 its before learning, so 1,500 its is too short for a PPO reference.
 P3 launched: PPO, curriculum on, 4,500 its, evals every 250 (~2 h at ~33k sps).
+
+PPO_curriculum_on (P3) FINAL, 4,500 its = 221M env steps, ~1.9 h at ~66k sps: success 0.818 return 160.4
+ per tile: stairs_down .98 stairs_up .96 boxes .99 rough 1.00 slope_down 1.00 slope_up 1.00 flat 1.00 stones .02 climb_up .71 climb_down 1.00 gap .48
+ eval curve: it1500 .008, 1750 .336, 2000 .527, 2500 .684, 3000 .742, 3500 .793, 4000 .809, 4250 .797
+mimic_eta0.05 (R2) it=11000 per tile for comparison: flat/slopes 1.00 climb_down .99 stairs_up .97 gap .96 rough .96 boxes .94 stairs_down .86 climb_up .78 stones .04 (overall 0.857)
