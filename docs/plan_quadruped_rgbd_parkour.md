@@ -45,6 +45,11 @@ DAgger-style expert for locomotion.
 
 ## 3. Plan
 
+**TODO (deferred by the user, 2026-12-07):** replicate the privileged baseline with >=3 seeds each for pods_eta 0.05 and
+0.1 (12k iterations), run `jpw.diagnose` on the declining runs (E4/E1, R1), add the model-free PPO baseline at matched
+wall-clock, and pick defaults. Phase 0 is therefore skipped for now; Phase 1 starts from the single-seed R2 setting
+(`train.agent=mimic ac.pods_eta=0.05 env.curriculum=false ac.cot_clip=3`).
+
 **Phase 0 - close out the privileged baseline (days).** Confirm eta 0.05 vs 0.1 with >=3 seeds each to 12k iterations;
 run `jpw.diagnose` on E4/E1 and R-run checkpoints (is the late dip model error or policy?); pick defaults; add a model-free
 PPO baseline (jpw/ppo.py) at matched wall-clock so every later claim has a reference.
