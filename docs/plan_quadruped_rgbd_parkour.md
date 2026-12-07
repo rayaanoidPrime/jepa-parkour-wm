@@ -97,3 +97,8 @@ Not as a DAgger expert: no evidence for it, and the privileged policy already is
 LeJEPA/I-JEPA/V-JEPA 1/TD-MPC2/DayDreamer/DreamerV3 internals; DAWN and Depth-Regularized JEPA bodies; Text2Reward,
 RoboGen, GenSim, GenTe, Genesis, PAIRED, POET; NVM, ViNL, Barkour numbers; MJX/Warp/Genesis locomotion render throughput;
 Light-Loco-Parkour, "Now you see that", UA-WMP; dog-mocap dataset licences beyond what is noted.
+
+## 6. Phase 0 outcome (2026-12-07, seed replication still deferred)
+- Defaults for Phase 1: `train.agent=mimic ac.pods_eta=0.05 env.curriculum=false ac.cot_clip=3.0` (R2: 0.79-0.86 through 12k its; eta 0.1 runs R1/R4 end ~0.69).
+- Diagnostics: R1 (eta 0.1) it=11000 shows exploitation (imagined survival 0.966 vs real 0.887); R2 (eta 0.05) does not (0.989 vs 0.988) and its 32-step error falls over training. JEPA-side E1/E4 diagnosis not done (AMD unreachable).
+- PPO with curriculum off: 0% after 73.7M steps (P1). Earlier PPO with curriculum on reached 45-74%, so this is not a fair baseline; rerun with curriculum on before citing.

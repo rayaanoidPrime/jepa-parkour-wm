@@ -22,3 +22,8 @@ it     M1     M2     M3     M4
 R4 (eta 0.1, wm_updates 16): finished 12k its (ckpt_final written). evals it=11000 0.691, it=11500 0.691, best 0.859.
 P1 (model-free PPO, same env): success 0.000 through it=900 (return ~-10.7, ~28.5k sps); still running to 1500.
 Old sandbox sb-baf18bd... unreachable; AMD ssh timed out (2026-12-07 poll).
+
+P1 FINAL (model-free PPO, curriculum off, 2048 envs, 1500 its = 73.7M steps, ~40 min): success 0.000 on every tile, return -9.5.
+reward/step improved -1.01 -> -0.38 and done rate 0.087 -> 0.037, so still learning but nowhere near goals.
+Caveat: findings.md #20 had PPO at 45-74% with the curriculum ON (same 1500 its); this run turned it off, so it is not a like-for-like
+repeat. Do not read it as "PPO cannot do this".
