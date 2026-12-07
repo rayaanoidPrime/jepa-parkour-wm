@@ -18,3 +18,7 @@ it     M1     M2     M3     M4
 5500   0.859  0.766  0.695
 6000   0.809  0.824  0.676
 (M4: it=500 0.395)
+
+R4 (eta 0.1, wm_updates 16): finished 12k its (ckpt_final written). evals it=11000 0.691, it=11500 0.691, best 0.859.
+P1 (model-free PPO, same env): success 0.000 through it=900 (return ~-10.7, ~28.5k sps); still running to 1500.
+Old sandbox sb-baf18bd... unreachable; AMD ssh timed out (2026-12-07 poll).
