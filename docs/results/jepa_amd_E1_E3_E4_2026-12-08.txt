@@ -1,0 +1,6 @@
+JEPA runs on AMD (job 7519, 17h13m, finished) -- last evals at it=7500 (256 eps, noisy +-10-15 pts)
+E1 (curriculum on?)  best 0.672 | it=6000 0.660, 6500 0.516, 7000 0.613, 7500 0.559
+E3                   best 0.641 | it=6000 0.473, 6500 0.434, 7000 0.469, 7500 0.480
+E4 (curriculum off)  best 0.734 | it=6000 0.695, 6500 0.695, 7000 0.719, 7500 0.617
+Checkpoints: /mnt/data/rayaang/jpw_dg/runs/{E1,E3,E4}/ckpt_{best,0007500,final}.pkl (137 MB each).
+JEPA diagnose on these not yet run.
