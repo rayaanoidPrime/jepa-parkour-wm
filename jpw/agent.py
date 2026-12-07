@@ -312,11 +312,13 @@ class Agent:
         return ts.replace(wm=wm, wm_target=target, wm_opt=opt), m
 
     # ------------------------------------------ actor-critic in imagination
-    def _rollout(self, ts, actor_params, z0, obs0, aux0, keys):
+    def _rollout(self, ts, actor_params, z0, obs0, aux0, keys, delta=None, return_actions=False):
         """Terrain-grounded imagination: the pose is integrated from decoded velocities, the heightmap and the goal
         features are recomputed at it each step (actor / critic extras and the dynamics' terrain input), and decoded
         states are scored by the AME2 goal reward. Returns the actor's full input per step (latent + extras), the
-        final input, rewards, continue probabilities, log-probs and mean contact probability."""
+        final input, rewards, continue probabilities, log-probs and mean contact probability.
+        delta [H, B, A] (optional) is a zero perturbation added to the sampled actions (PODS: its gradient is the action
+        cotangent); `return_actions` appends the sampled actions [H, B, A] (without delta) to the returned tuple."""
         gr, hm_fn, dt = self.task, self.hm_fn, self.task.dt
         s0 = go1_state.split(go1_state.phys_targets(obs0[..., :go1_state.OBS_DIM], aux0))
         pos0, yaw0 = aux0[..., :3], gt.yaw_from_quat(aux0[..., 3:7])
@@ -334,7 +336,8 @@ class Agent:
         if a_cfg.tile_term:  # tiles are 8 m squares on a grid with centres at (i + 0.5) * TILE
             tile_xy = (jnp.floor(pos0[..., :2] / tg.TILE) + 0.5) * tg.TILE
 
-        def body(carry, k):
+        def body(carry, xs):
+            k, d = xs
             k, k_n = jax.random.split(k)
             z, a_prev, pos, yaw, g_prev, jp_prev, tl, pc_prev = carry
             e, tf = ext(pos, yaw, tl)
@@ -348,6 +351,8 @@ class Agent:
             if a_cfg.imag_std > 0:  # imagination noise decoupled from the actor's (collection) noise
                 std = jnp.full_like(mean, a_cfg.imag_std)
             a, logp = sample_tanh(mean, std, k)
+            a_s = a
+            a = a + d
             if a_cfg.cot_clip > 0:
                 a = clip_cot(a, a_cfg.cot_clip)
             z1 = self.wm.apply(ts.wm, z, a, tf, method=WorldModel.step)
@@ -364,7 +369,7 @@ class Agent:
                    "feet_vel": p1["feet_vel"]}
             pos1, yaw1 = gt.pose_step(pos, yaw, nxt["linvel"], nxt["g"], nxt["gyro"], dt)
             tl1 = tl - dt
-            r, d, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob,
+            r, d_, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob,
                                 tile_xy=tile_xy)
             r = r - a_cfg.unc_coef * unc
             nxt_carry = (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1, sg(c_prob))
@@ -375,15 +380,82 @@ class Agent:
                 cut = sg(jnp.any((c_prob > 0.5) & (pc_prev < 0.5) & (uns > a_cfg.cut_eta), -1)).astype(jnp.float32)
                 nxt_carry = jax.tree_util.tree_map(
                     lambda x: jnp.where(cut.reshape((nb,) + (1,) * (x.ndim - 1)) > 0, sg(x), x), nxt_carry)
-            return nxt_carry, (zin, r, 1.0 - d, logp, jnp.mean(c_prob), jnp.mean(unc), jnp.mean(cut))
+            return nxt_carry, (zin, r, 1.0 - d_, logp, jnp.mean(c_prob), jnp.mean(unc), jnp.mean(cut), sg(a_s))
 
         carry0 = (z0, a0, pos0, yaw0, s0["gravity"], s0["jpos"], tl0, obs0[..., go1_state.CONTACT])
-        (z_l, _, pos_l, yaw_l, _, _, tl_l, _), (zs, rs, cs, logps, p_cts, uncs, cuts) = jax.lax.scan(body, carry0, keys)
+        if delta is None:
+            delta = jnp.zeros((keys.shape[0], nb, self.spec.act_dim))
+        (z_l, _, pos_l, yaw_l, _, _, tl_l, _), (zs, rs, cs, logps, p_cts, uncs, cuts, a_ss) = jax.lax.scan(
+            body, carry0, (keys, delta))
         zin_last = jnp.concatenate([z_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
-        return zs, zin_last, rs, cs, logps, p_cts, uncs, cuts
+        out = (zs, zin_last, rs, cs, logps, p_cts, uncs, cuts)
+        return out + (a_ss,) if return_actions else out
+
+    def _ac_update_pods(self, ts: TrainState, obs0, key, hmap0, aux0) -> tuple[TrainState, dict]:
+        """NablaMimic-style bounded actor update: g = d(-return)/d(delta) with delta a zero perturbation of the sampled
+        actions (per-sample clipped when ac.cot_clip > 0); the actor regresses tanh(mean) onto a_s - pods_eta * g / rms(g)
+        in `pods_steps` minibatch steps (same optimiser, lr and EMA as the ordinary update)."""
+        c = self.cfg.ac
+        H, B, A = c.horizon, obs0.shape[0], self.spec.act_dim
+        z0 = sg(self.encode(ts.wm, obs0, hmap0))
+        k_roll, k_perm = jax.random.split(key)
+        keys = jax.random.split(k_roll, H)
+
+        def objective(delta):
+            zs, z_last, rs, cs, logps, p_cts, uncs, cuts, a_ss = self._rollout(
+                ts, ts.actor, z0, obs0, aux0, keys, delta=delta, return_actions=True)
+            values = self.critic.apply(ts.critic_target, jnp.concatenate([zs, z_last[None]], 0))
+            rets = lambda_returns(rs, cs, values, c.gamma, c.lam)
+            disc = c.gamma * cs
+            weight = sg(jnp.concatenate([jnp.ones_like(disc[:1]), jnp.cumprod(disc, 0)[:-1]], 0))
+            scale = jnp.maximum(1.0, ts.ret_scale)
+            loss = -jnp.mean(weight * rets) / scale
+            spread = sg(jnp.percentile(rets, 95) - jnp.percentile(rets, 5))
+            return loss, {"zs": sg(zs), "a_s": a_ss, "rets": sg(rets), "weight": weight, "spread": spread,
+                          "ret_mean": jnp.mean(rets), "imag_reward": jnp.mean(rs), "imag_cont": jnp.mean(cs),
+                          "imag_unc": jnp.mean(sg(uncs))}
+
+        (a_loss, aux), g = jax.value_and_grad(objective, has_aux=True)(jnp.zeros((H, B, A)))
+        g = self._pmean(g)
+        aux["spread"] = self._pmean(aux["spread"])
+        g_rms = jnp.sqrt(jnp.mean(g * g) + 1e-30)
+        tgt = jnp.clip(aux["a_s"] - c.pods_eta * g / g_rms, -1.0, 1.0)
+        zs_f, tgt_f, w_f = aux["zs"].reshape(H * B, -1), tgt.reshape(H * B, A), aux["weight"].reshape(H * B)
+        idx = jax.random.permutation(k_perm, H * B)[: (H * B // c.pods_steps) * c.pods_steps].reshape(c.pods_steps, -1)
+
+        def reg(carry, ix):
+            actor, opt = carry
+
+            def lf(ap):
+                mean, _ = self.actor.apply(ap, zs_f[ix])
+                return jnp.sum(w_f[ix] * jnp.mean((jnp.tanh(mean) - tgt_f[ix]) ** 2, -1)) / (jnp.sum(w_f[ix]) + 1e-6)
+
+            l, gr = jax.value_and_grad(lf)(actor)
+            upd, opt = self.actor_tx.update(self._pmean(gr), opt, actor)
+            return (optax.apply_updates(actor, upd), opt), l
+
+        (actor, actor_opt), reg_l = jax.lax.scan(reg, (ts.actor, ts.actor_opt), idx)
+
+        def critic_loss(cp):
+            return jnp.mean(aux["weight"] * (self.critic.apply(cp, aux["zs"]) - aux["rets"]) ** 2)
+
+        c_loss, g_c = jax.value_and_grad(critic_loss)(ts.critic)
+        upd, critic_opt = self.critic_tx.update(self._pmean(g_c), ts.critic_opt, ts.critic)
+        critic = optax.apply_updates(ts.critic, upd)
+        critic_target = optax.incremental_update(critic, ts.critic_target, 1.0 - c.critic_ema)
+        ret_scale = 0.99 * ts.ret_scale + 0.01 * aux["spread"]
+        m = self._pmean({"ac/actor_loss": a_loss, "ac/critic_loss": c_loss, "ac/reg_loss": jnp.mean(reg_l),
+                         "ac/imag_return": aux["ret_mean"], "ac/imag_reward": aux["imag_reward"],
+                         "ac/imag_cont": aux["imag_cont"], "ac/imag_unc": aux["imag_unc"], "ac/ret_scale": ret_scale,
+                         "ac/g_rms": g_rms, "ac/g_max_over_rms": jnp.max(jnp.abs(g)) / g_rms})
+        actor_ema = optax.incremental_update(actor, ts.actor_ema, 1.0 - c.ema) if c.ema > 0 else actor
+        return ts.replace(actor=actor, actor_ema=actor_ema, actor_opt=actor_opt, critic=critic,
+                          critic_opt=critic_opt, critic_target=critic_target, ret_scale=ret_scale), m
 
     def ac_update(self, ts: TrainState, obs0, key, hmap0, aux0) -> tuple[TrainState, dict]:
         c = self.cfg.ac
+        if c.pods:
+            return self._ac_update_pods(ts, obs0, key, hmap0, aux0)
         z0 = sg(self.encode(ts.wm, obs0, hmap0))
 
         def actor_loss(actor_params):

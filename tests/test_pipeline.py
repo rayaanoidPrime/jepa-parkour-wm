@@ -200,3 +200,15 @@ def test_mimic_agent_trains_and_evaluates(tmp_path):
     cfg.env.num_envs = 8
     res = evaluate(cfg, agent, ts, spec, 8, seed=0)
     assert np.isfinite(res["return"])
+
+
+def test_jepa_agent_with_pods_update(tmp_path):
+    """The JEPA agent trains with the bounded PODS actor update (ac.pods=true) and stays finite."""
+    from jpw import checkpoint
+
+    d = _train(tmp_path, ["ac.pods=true", "ac.pods_steps=2", "ac.pods_eta=0.05", "ac.cot_clip=3.0",
+                          "train.eval_every=0"], "jepa_pods")
+    cfg, spec, agent, ts, meta = checkpoint.load(str(d / "ckpt_final.pkl"))
+    assert type(agent).__name__ == "Agent" and cfg.ac.pods
+    leaves = jax.tree_util.tree_leaves((ts.wm, ts.actor, ts.critic))
+    assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)

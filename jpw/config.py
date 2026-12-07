@@ -100,6 +100,7 @@ class ACCfg:
     # clipped analytic action gradient of the windowed return), in `pods_steps` minibatch steps per update.
     pods_eta: float = 0.1
     pods_steps: int = 4
+    pods: bool = False   # agent=jepa: use the same bounded PODS actor update (needs pods_eta / pods_steps)
 
 
 @dataclass
