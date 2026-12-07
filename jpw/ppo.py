@@ -227,8 +227,9 @@ def main(argv=None):
         env_steps += args.unroll * n
         cell, d, tr, gd = (np.asarray(x) for x in jax.device_get((info["cell"], info["d"], info["trunc"], info["gd"])))
         fin = d > 0
-        sampler.update(cell[fin].astype(np.int64), (tr[fin] > 0) & (gd[fin] < 0.5))
-        es = set_weights(es, sampler.weights())
+        if cfg.env.curriculum:  # env.curriculum=false: tile weights stay at the fixed prior
+            sampler.update(cell[fin].astype(np.int64), (tr[fin] > 0) & (gd[fin] < 0.5))
+            es = set_weights(es, sampler.weights())
         if it % args.log_every == 0 or it == args.iters - 1:
             print(f"[it {it} steps {env_steps}] reward/step={float(info['reward']):.4f} done={float(info['done']):.4f} "
                   f"pg={float(info['pg']):.4f} vf={float(info['vf']):.3f} std={float(info['std']):.3f} "

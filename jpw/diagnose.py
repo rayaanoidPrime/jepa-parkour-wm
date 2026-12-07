@@ -28,8 +28,80 @@ from jpw.eval import evaluate
 from jpw.models import WorldModel
 
 
+def _mimic_model_diag(cfg, agent, ts, meta, n, T, H, starts, seed):
+    """MODEL / DRIFT / IMAGINE for the plain-state agent (jpw.mimic): the same measurements as `model_diag`, with the
+    physical-state model in place of the latent one (no ensemble, so no unc / gradient-agreement rows)."""
+    from jpw.mimic import LAST_ACT_PRIV, StateWM
+    cfg.env.num_envs = n
+    env = make_env(cfg.env)
+    agent.bind(env.unwrapped)
+    grid = env.unwrapped._grid
+    key = jax.random.PRNGKey(seed)
+    key, k1, k2 = jax.random.split(key, 3)
+    cells = jax.random.randint(k2, (n,), 0, grid.num_cells).astype(jax.random.split(k1, n).dtype)
+    state = jax.jit(env.reset)(jnp.concatenate([jax.random.split(k1, n), cells[:, None]], -1))
+    state = state.replace(info={**state.info, "cur_w": jnp.full((n, grid.num_cells), 1.0 / grid.num_cells)})
+    _, key, _, out = make_collect(env, agent, T)(ts, state, key, jnp.zeros(n))
+    out = jax.device_get(out)
+    obs, act, rew, done, hm, aux = (jnp.asarray(out[k]) for k in ("obs", "act", "rew", "done", "hmap", "aux"))
+    tgt = go1_state.phys_targets(obs[..., :go1_state.OBS_DIM], aux)
+    sd, nom = agent._sd, agent._nom
+    res = {k: [] for k in ("err1", "err8", "err32", "imag", "real", "surv_i", "surv_r")}
+    drift, grp = {}, {name: [] for name in go1_state.NAMES}
+    gr_, hm_fn = agent.task, agent.hm_fn
+    mean = lambda x, m: float(jnp.sum(m * x) / jnp.maximum(m.sum(), 1.0))
+    for t0 in starts:
+        alive_k = jnp.cumprod(1.0 - done[t0:t0 + H], 0)
+        valid_k = jnp.concatenate([jnp.ones((1, n)), alive_k[:-1]], 0)
+        pos0, yaw0 = aux[t0][..., :3], gt.yaw_from_quat(aux[t0][..., 3:7])
+
+        def body(c, xs):                     # real actions, model state; pose integrated from the decoded velocities
+            p, a_prev, ct, pos_, yaw_ = c
+            a, h = xs
+            tf_ = hm_fn(pos_, yaw_).reshape(n, -1)
+            p1 = agent.wm.apply(ts.wm, p, a_prev, ct, a, tf_, method=StateWM.step)
+            ct1 = jax.nn.sigmoid(agent.wm.apply(ts.wm, p, a, method=StateWM.contact_logit))
+            s1 = go1_state.split(p1 * sd)
+            pos1, yaw1 = gt.pose_step(pos_, yaw_, s1["linvel"], s1["gravity"], s1["gyro"], gr_.dt)
+            return (p1, a, ct1, pos1, yaw1), (p1, pos1, yaw1, tf_)
+
+        c0 = (tgt[t0] / sd, obs[t0][..., LAST_ACT_PRIV], obs[t0][..., go1_state.CONTACT], pos0, yaw0)
+        _, (pp, pos_f, yaw_f, tf_f) = jax.lax.scan(body, c0, (act[t0:t0 + H], hm[t0:t0 + H]))
+        e = jnp.clip((pp * sd - tgt[t0 + 1:t0 + H + 1]) / nom, -10, 10)
+        tot = jnp.sqrt(jnp.mean(e ** 2, -1))
+        for k, name in ((0, "err1"), (7, "err8"), (H - 1, "err32")):
+            res[name].append(mean(tot[k], valid_k[k]))
+        for i, name in enumerate(go1_state.NAMES):
+            sl = e[H - 1, :, go1_state.OFFS[i]:go1_state.OFFS[i + 1]]
+            grp[name].append(mean(jnp.sqrt(jnp.mean(sl ** 2, -1)), valid_k[H - 1]))
+        pos_r = aux[t0 + 1:t0 + H + 1][..., :3]
+        yaw_r = gt.yaw_from_quat(aux[t0 + 1:t0 + H + 1][..., 3:7])
+        g_f = go1_state.split(pp * sd)["gravity"]
+        g_r = go1_state.split(tgt[t0 + 1:t0 + H + 1])["gravity"]
+        dh = jnp.mean(jnp.abs(tf_f - hm[t0:t0 + H].reshape(H, n, -1)), -1)
+        for kk_, nm in ((7, "8"), (15, "16"), (H - 1, "32")):
+            for q, v in (("dxy", jnp.linalg.norm(pos_f[..., :2] - pos_r[..., :2], axis=-1)),
+                         ("dz", jnp.abs(pos_f[..., 2] - pos_r[..., 2])),
+                         ("dyaw", jnp.abs(gt.wrap_angle(yaw_f - yaw_r))), ("dg", jnp.linalg.norm(g_f - g_r, axis=-1)),
+                         ("dhm", dh)):
+                drift.setdefault(q + nm, []).append(mean(v[kk_], valid_k[kk_]))
+        key, k = jax.random.split(key)
+        _, _, _, rs, cs = agent._rollout(ts, ts.actor, obs[t0], aux[t0], jax.random.split(k, H),
+                                         jnp.zeros((H, n, act.shape[-1])))
+        ok = alive_k[-1] > 0
+        res["imag"].append(float(jnp.sum(jnp.where(ok, rs.sum(0), 0)) / jnp.maximum(ok.sum(), 1)))
+        res["real"].append(float(jnp.sum(jnp.where(ok, jnp.sum(rew[t0:t0 + H], 0), 0)) / jnp.maximum(ok.sum(), 1)))
+        res["surv_i"].append(float(jnp.prod(cs, 0).mean())); res["surv_r"].append(float(ok.mean()))
+    r = {k: float(np.mean(v)) for k, v in res.items()}
+    r["unc1"] = r["unc32"] = float("nan")
+    r["drift"] = {k: float(np.mean(v)) for k, v in drift.items()}
+    return meta, r, {k: float(np.mean(v)) for k, v in grp.items()}
+
+
 def model_diag(path: str, n: int = 1024, T: int = 72, H: int = 32, starts=(0, 8, 16, 24, 32), seed: int = 0):
     cfg, spec, agent, ts, meta = checkpoint.load(path)
+    if cfg.train.agent == "mimic":
+        return _mimic_model_diag(cfg, agent, ts, meta, n, T, H, starts, seed)
     if cfg.wm.foot_feat:
         raise ValueError("model_diag supports foot_feat == 0 only")
     cfg.env.num_envs = n
@@ -198,12 +270,13 @@ def main(argv=None):
         meta, r, g = model_diag(path)
         print(f"MODEL   it={meta['it']} err@1={r['err1']:.3f} err@8={r['err8']:.3f} err@32={r['err32']:.3f} "
               f"unc@1={r['unc1']:.3f} unc@32={r['unc32']:.3f}", flush=True)
-        for hk, q in r.get("gt", {}).items():
+        for hk, q in r.get("gt", {}).items():  # (JEPA agent only)
             print(f"GRADTAIL it={meta['it']} {hk}: |dR/dz0| median={q[0]:.3g} p90={q[1]:.3g} p99={q[2]:.3g} p99.9={q[3]:.3g} max={q[4]:.3g} "
                   f"mean={q[5]:.3g} tail(p99.9/median)={q[3] / max(q[0], 1e-12):.1f}", flush=True)
-        ga = r["ga"]
-        print(f"GRADAGREE it={meta['it']} cos(batch A, batch B)={ga['cos_batches']:.3f} cos(same batch, new noise)={ga['cos_same_batch']:.3f} "
-              f"|g|={ga['gnorm']:.3g}", flush=True)
+        ga = r.get("ga")
+        if ga:
+            print(f"GRADAGREE it={meta['it']} cos(batch A, batch B)={ga['cos_batches']:.3f} cos(same batch, new noise)={ga['cos_same_batch']:.3f} "
+                  f"|g|={ga['gnorm']:.3g}", flush=True)
         dr = r["drift"]
         print(f"DRIFT   it={meta['it']} " + " ".join(f"{nm}: xy={dr['dxy' + nm]:.3f}m z={dr['dz' + nm]:.3f}m yaw={dr['dyaw' + nm]:.3f} "
               f"grav={dr['dg' + nm]:.3f} hmap={dr['dhm' + nm]:.3f} |" for nm in ("8", "16", "32")), flush=True)
