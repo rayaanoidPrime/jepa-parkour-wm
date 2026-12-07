@@ -96,11 +96,16 @@ class ACCfg:
     latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)
     grad_clip: float = 1.0
+    # agent=mimic (jpw.mimic): the actor is updated by regressing onto action targets a - pods_eta * g / rms(g) (g = the
+    # clipped analytic action gradient of the windowed return), in `pods_steps` minibatch steps per update.
+    pods_eta: float = 0.1
+    pods_steps: int = 4
 
 
 @dataclass
 class TrainCfg:
     seed: int = 0
+    agent: str = "jepa"            # jepa (JEPA latent world model) | mimic (plain-state model + NablaMimic / PODS actor update)
     # Cosine learning-rate decay to 0.1x over this many iterations for the world model, actor and critic
     # (TGI: 100k). 0 = constant learning rate.
     lr_decay_iters: int = 0

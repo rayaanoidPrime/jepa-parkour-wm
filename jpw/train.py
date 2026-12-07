@@ -23,7 +23,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from jpw import checkpoint, replay
-from jpw.agent import Agent
+from jpw.mimic import make_agent
 from jpw.collect import make_collect
 from jpw.config import build_config
 from jpw.curriculum import SuccessGuidedSampler
@@ -70,7 +70,7 @@ def main(argv=None):
     spec = get_spec(env_state, env.action_size)
     print(f"env={cfg.env.name} num_envs={n} spec={spec}", flush=True)
 
-    agent = Agent(cfg, spec)
+    agent = make_agent(cfg, spec)
     base_env = env.unwrapped
     agent.bind(base_env)
     ts = agent.init(k_agent)

@@ -190,7 +190,7 @@ class Agent:
         """Goal features (in the observation) + flattened heightmap: the actor / critic extras."""
         return jnp.concatenate([obs[..., go1_state.GOAL], hmap.reshape(*hmap.shape[:-2], -1)], -1)
 
-    def act(self, ts: TrainState, obs, key, hmap, deterministic=False, ema=False):
+    def act(self, ts: TrainState, obs, key, hmap, deterministic=False, ema=False, aux=None):
         z = jnp.concatenate([self.encode(ts.wm, obs, hmap), self.ext_features(obs, hmap)], -1)
         mean, std = self.actor.apply(ts.actor_ema if ema else ts.actor, z)
         if deterministic:

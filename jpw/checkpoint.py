@@ -36,7 +36,8 @@ def load(path: str) -> tuple[Config, Spec, Agent, TrainState, dict]:
         raise ValueError(f"{path}: unsupported checkpoint version {blob.get('version')!r} (want {VERSION})")
     cfg = Config.from_dict(blob["cfg"])
     spec = Spec.from_dict(blob["spec"])
-    agent = Agent(cfg, spec)
+    from jpw.mimic import make_agent
+    agent = make_agent(cfg, spec)
     template = agent.init(jax.random.PRNGKey(0))
     ts = serialization.from_state_dict(template, dict(blob["ts"]))
     return cfg, spec, agent, ts, {"it": blob["it"], "env_steps": blob["env_steps"]}

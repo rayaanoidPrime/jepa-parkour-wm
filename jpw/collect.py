@@ -23,7 +23,7 @@ def make_collect(env, agent: Agent, n_steps: int, par=None):
             key, k = jax.random.split(key)
             obs = get_obs(es.obs)
             hmap = get_hmap(es.obs)
-            a = agent.act(ts, obs, k, hmap)
+            a = agent.act(ts, obs, k, hmap, aux=es.info["aux"].astype(jnp.float32))
             nxt = env.step(es, a)
             done = nxt.done.astype(jnp.float32)
             trunc = nxt.info["truncation"].astype(jnp.float32)

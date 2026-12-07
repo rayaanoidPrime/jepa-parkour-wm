@@ -185,3 +185,18 @@ def test_eval_runs_on_checkpoint(run, capsys):
     res = jeval.main(["--ckpt", str(d / "ckpt_final.pkl"), "--num-envs", "8", "--episodes", "8", "--types", "flat",
                       "--levels", "0", "--set", "env.episode_length=20"])
     assert res["by_type"]["flat"][0] == res["episodes"]
+
+
+def test_mimic_agent_trains_and_evaluates(tmp_path):
+    """The plain-state NablaMimic-style agent runs end to end (collect, state-model update, PODS actor update, eval)."""
+    from jpw import checkpoint
+    from jpw.eval import evaluate
+
+    d = _train(tmp_path, ["train.agent=mimic", "ac.pods_steps=2", "ac.cot_clip=3.0", "train.eval_every=0"], "mimic")
+    cfg, spec, agent, ts, meta = checkpoint.load(str(d / "ckpt_final.pkl"))
+    assert type(agent).__name__ == "MimicAgent"
+    leaves = jax.tree_util.tree_leaves((ts.wm, ts.actor, ts.critic))
+    assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)
+    cfg.env.num_envs = 8
+    res = evaluate(cfg, agent, ts, spec, 8, seed=0)
+    assert np.isfinite(res["return"])

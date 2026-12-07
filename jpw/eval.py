@@ -45,7 +45,8 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
 
     @jax.jit
     def step(ts, state, ret, length, alive):  # ts is an argument, not a closure constant
-        a = agent.act(ts, get_obs(state.obs), None, get_hmap(state.obs), deterministic=True, ema=cfg.ac.ema > 0)
+        a = agent.act(ts, get_obs(state.obs), None, get_hmap(state.obs), deterministic=True, ema=cfg.ac.ema > 0,
+                      aux=state.info["aux"].astype(jnp.float32))
         nxt = env.step(state, a)
         done = (nxt.done > 0) & alive                 # only an env's first episode of the round counts
         ret = ret + nxt.reward
