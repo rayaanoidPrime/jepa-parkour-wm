@@ -27,3 +27,7 @@ P1 FINAL (model-free PPO, curriculum off, 2048 envs, 1500 its = 73.7M steps, ~40
 reward/step improved -1.01 -> -0.38 and done rate 0.087 -> 0.037, so still learning but nowhere near goals.
 Caveat: findings.md #20 had PPO at 45-74% with the curriculum ON (same 1500 its); this run turned it off, so it is not a like-for-like
 repeat. Do not read it as "PPO cannot do this".
+
+P2 FINAL (PPO, curriculum ON, 1500 its): success 0.000 on every tile, return -9.2 -- same as P1 (curriculum off).
+findings.md #20 records that PPO stayed at 0% for ~2,200 its before learning, so 1,500 its is too short for a PPO reference.
+P3 launched: PPO, curriculum on, 4,500 its, evals every 250 (~2 h at ~33k sps).
