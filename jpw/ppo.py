@@ -91,7 +91,7 @@ class PPO:
     def value(self, v, ts, obs, hmap):
         return self.v.apply(v, self._norm(ts, obs), hmap)
 
-    def act(self, ts, obs, key, hmap, deterministic=False, ema=False):   # the interface jpw.eval expects
+    def act(self, ts, obs, key, hmap, deterministic=False, ema=False, aux=None):   # the interface jpw.eval expects
         mean, _ = self.dist(ts.pi, ts, obs, hmap)
         return jnp.clip(mean, -1.0, 1.0)
 
