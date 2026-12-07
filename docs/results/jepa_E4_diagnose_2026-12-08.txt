@@ -1,0 +1,9 @@
+jpw.diagnose on E4 (JEPA, curriculum off, seed 7), AMD job 7563, 512 episodes. Partial: E1 checkpoints still running.
+it     eval   err@1 err@8 err@32  xy-drift@32  imag/real reward  survival imagined / real
+3500   0.708  1.83  2.60  3.37    0.63 m       0.98              0.981 / 0.896   (ckpt_best)
+7000   0.667  1.61  2.32  2.94    0.60 m       0.91              0.977 / 0.816
+7500   0.631  1.65  2.43  3.04    0.78 m       0.74              0.975 / 0.759
+7999   0.609  (final; tile breakdown) stairs_down .76 stairs_up .18 boxes .59 rough .30 slopes ~1 flat 1 stones 0 climb_up .39 climb_down .96 gap .76
+Read: world-model error does NOT grow (err@32 3.4 -> 3.0). Imagined survival stays ~0.98 while real survival falls 0.90 -> 0.76,
+so the model keeps predicting episodes survive that actually end (ended by tilt 26%, belly 13% at it=7500). Same signature as mimic_eta0.10.
+Gradients: |dR/dz0| at 32 steps has p99.9/median ~ 660-720 and cos(batch A, batch B) ~ 0 (noise-dominated, heavy tail).
