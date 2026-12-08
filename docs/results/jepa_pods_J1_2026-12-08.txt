@@ -13,3 +13,8 @@ Both J1 runs stopped at ~it 9100 (question answered). Next arms launched on the 
   jepa_pods0.05_phys5_seed7  (wm.phys_coef=5: heavier open-loop decoded-state loss)
   jepa_pods0.05_noens_seed7  (wm.ens=0, no uncertainty penalty, no latent noise)
 and jepa_pods0.05_recent500_seed7 (J4, replay 500) still running (it=1000: 0.432).
+
+J4 jepa_pods0.05_recent500_seed7 (PODS 0.05 + clip 3 + replay 500 steps/env): it1000 .432, 2000 .597, 3000 .627, 4000 .496, 5000 .362 -> collapses; stopped at ~it 5400.
+no-ensemble arm jepa_pods0.05_noens_seed7 (ens 0, unc 0, latent_noise 0): it1000 .293, 2000 .484, 3000 .536, 4000 .470, 5000 .572 (running).
+J6 jepa_pods0.05_phys5_seed7 (wm.phys_coef=5): it1000 .513, 2000 .527 (running).
+All JEPA variants so far start to fall around it 4000; a short replay buffer does not prevent it.
