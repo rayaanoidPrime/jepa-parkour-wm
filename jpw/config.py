@@ -43,6 +43,7 @@ class WMCfg:
     contact_pos_weight: float = 1.0    # upweight "in contact" flags in the BCE
     contact_event_weight: float = 4.0  # extra weight on touchdown / liftoff transitions
     phys_coef: float = 1.0         # decoder head from the latent to the exact physical state (jpw.go1_state)
+    jepa_coef: float = 1.0         # weight of the latent-prediction (JEPA) loss; 0 = latent trained only by the state / reward / contact heads (+ VICReg)
     done_weight: float = 0.0       # extra weight (x1+done_weight) on world-model windows that end in a fall (not a time limit)
     lr: float = 3e-4
     batch: int = 512

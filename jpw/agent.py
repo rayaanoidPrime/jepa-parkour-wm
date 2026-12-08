@@ -243,7 +243,7 @@ class Agent:
         contact_l, contact_m = self._contact_loss(ct_logit, batch["contact"][:, :k], head_mask)
         phys_l, phys_m = self._phys_loss(wm_params, z_all, z_pred, batch, alive_w)
 
-        loss = (jepa + c.var_coef * var_l + c.cov_coef * cov_l + c.reward_coef * rew_l + c.cont_coef * cont_l
+        loss = (c.jepa_coef * jepa + c.var_coef * var_l + c.cov_coef * cov_l + c.reward_coef * rew_l + c.cont_coef * cont_l
                 + c.contact_coef * contact_l + c.phys_coef * phys_l)
         ens_m = {}
         if c.ens > 0:
