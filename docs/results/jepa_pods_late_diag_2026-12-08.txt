@@ -1,0 +1,11 @@
+jpw.diagnose --late on J1 seed 7 (jepa_pods0.05_seed7), windows deep into the episode, per tile type. Format err@32 | survival imagined/real.
+it=3000 (success .69) t0=128: stairs_down .93/.78  stairs_up .83/.56  boxes .96/.93  rough .97/.96  (t0=0: all ~.99/1.00)
+it=6000 (success .58) t0=128: stairs_down .96/.88 stairs_up .91/.70 boxes .96/.84 rough .85/.75 stones .79/.49 climb_up .85/.60 climb_down .92/.71 slope_up .98/.91 gap .95/.81 flat .98/.97
+                       t0=0: ~.99/1.00 everywhere
+it=9000 (success .31)  t0=0: real survival already low on stairs_down .85, rough .81, slope_down .89, flat .93 (imagined .99); few episodes reach t0=128.
+Overall IMAGINE: it3000 .975/.944, it6000 .963/.933, it9000 .926/.624; imag/real reward 1.09 -> 1.85 -> 3.43.
+Read: the model is optimistic about falls on hard tiles (stairs, boxes, rough, stones, climbs) deep in the episode already at the peak; the
+optimism spreads to earlier windows and to flat/slope tiles as the policy degrades. err@32 stays ~2-3.5 per tile (no obvious blow-up).
+J6 jepa_pods0.05_phys5_seed7 (wm.phys_coef=5) collapsed: .513 .527 .552 .598 .562 .473 .083 (it7000) -> stopped.
+no-ensemble seed 8: .183 .593 .625 .564 .683 .605 (it6000, running) - seeds disagree (seed 7 fell to .39 at it8000).
+New arm: wm.done_weight (windows ending in a fall weighted 1+w); run jepa_pods0.05_done5_seed7 (w=5, ens 4) launched.

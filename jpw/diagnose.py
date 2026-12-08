@@ -126,6 +126,9 @@ def model_diag(path: str, n: int = 1024, T: int = 72, H: int = 32, starts=(0, 8,
     gns = {}
     drift = {}
     grp = {name: [] for name in go1_state.NAMES}
+    # per-tile-type stats: windows that start inside the ORIGINAL episode (no reset before t0), type = initial tile type
+    ttype = np.asarray(cells % nt)
+    pt = {}
     for t0 in starts:
         alive_k = jnp.cumprod(1.0 - done[t0:t0 + H], 0)                              # alive after step k (done at k kills)
         valid_k = jnp.concatenate([jnp.ones((1, n)), alive_k[:-1]], 0)               # transition k inside the episode
@@ -189,6 +192,12 @@ def model_diag(path: str, n: int = 1024, T: int = 72, H: int = 32, starts=(0, 8,
                 drift.setdefault(q + nm, []).append(mean(v[kk_], valid_k[kk_]))
         surv_i = jnp.prod(cs, 0)
         ok = alive_k[-1] > 0                                                         # real episode survived all H steps
+        in_ep = np.asarray(jnp.prod(1.0 - done[:t0], 0) > 0) if t0 > 0 else np.ones(n, bool)
+        e32_n, vi_n, vr_n, v32_n = (np.asarray(x) for x in (tot[H - 1], surv_i, ok.astype(jnp.float32), valid_k[H - 1]))
+        for j in range(nt):
+            mk = in_ep & (ttype == j)
+            d = pt.setdefault((t0, j), np.zeros(5))
+            d += [mk.sum(), (mk * v32_n * e32_n).sum(), (mk * v32_n).sum(), (mk * vi_n).sum(), (mk * vr_n).sum()]
         real = jnp.sum(rew[t0:t0 + H], 0)
         res["imag"].append(float(jnp.sum(jnp.where(ok, rs.sum(0), 0)) / jnp.maximum(ok.sum(), 1)))
         res["real"].append(float(jnp.sum(jnp.where(ok, real, 0)) / jnp.maximum(ok.sum(), 1)))
@@ -203,6 +212,8 @@ def model_diag(path: str, n: int = 1024, T: int = 72, H: int = 32, starts=(0, 8,
         gn = jnp.concatenate(lst)
         q = np.asarray(jnp.percentile(gn, jnp.array([50.0, 90.0, 99.0, 99.9])))
         r["gt"][f"gt{Hg}"] = [float(q[0]), float(q[1]), float(q[2]), float(q[3]), float(gn.max()), float(jnp.mean(gn))]
+    r["pertype"] = {t0: {grid.types[j]: (lambda d: (int(d[0]), d[1] / max(d[2], 1.0), d[3] / max(d[0], 1.0),
+                                                   d[4] / max(d[0], 1.0)))(pt[(t0, j)]) for j in range(nt)} for t0 in starts}
     g = {k: float(np.mean(v)) for k, v in grp.items()}
     return meta, r, g
 
@@ -259,6 +270,8 @@ def main(argv=None):
     p.add_argument("--ckpts", nargs="+", required=True)
     p.add_argument("--episodes", type=int, default=1024)
     p.add_argument("--no-eval", action="store_true")
+    p.add_argument("--late", action="store_true",
+                   help="also sample model windows deep into the episode (steps 0..288) and print per-tile-type error / survival (PERTYPE)")
     args = p.parse_args(argv)
     for path in args.ckpts:
         if not args.no_eval:
@@ -267,7 +280,10 @@ def main(argv=None):
             print("TYPES   it=%d " % meta["it"] + " ".join(f"{k}={ok / max(n_, 1):.2f}" for k, (n_, ok) in bt.items()), flush=True)
             print("ENDEDBY it=%d " % meta["it"] + " ".join(f"{k}={v:.3f}" for k, v in zip(("tilt", "belly", "fell", "left_tile", "base_done"), why)), flush=True)
             print("LEVELS  it=%d " % meta["it"] + " ".join(f"L{i}={ok / max(n_, 1):.2f}" for i, (n_, ok) in enumerate(bl)), flush=True)
-        meta, r, g = model_diag(path)
+        if args.late:
+            meta, r, g = model_diag(path, T=300, starts=(0, 32, 64, 128, 192, 256))
+        else:
+            meta, r, g = model_diag(path)
         print(f"MODEL   it={meta['it']} err@1={r['err1']:.3f} err@8={r['err8']:.3f} err@32={r['err32']:.3f} "
               f"unc@1={r['unc1']:.3f} unc@32={r['unc32']:.3f}", flush=True)
         for hk, q in r.get("gt", {}).items():  # (JEPA agent only)
@@ -281,6 +297,10 @@ def main(argv=None):
         print(f"DRIFT   it={meta['it']} " + " ".join(f"{nm}: xy={dr['dxy' + nm]:.3f}m z={dr['dz' + nm]:.3f}m yaw={dr['dyaw' + nm]:.3f} "
               f"grav={dr['dg' + nm]:.3f} hmap={dr['dhm' + nm]:.3f} |" for nm in ("8", "16", "32")), flush=True)
         print("        err@32 by group: " + " ".join(f"{k}={v:.2f}" for k, v in g.items()), flush=True)
+        for t0, d in r.get("pertype", {}).items():
+            if args.late:
+                print(f"PERTYPE it={meta['it']} t0={t0} (err@32 | survival imagined/real | n): " + " ".join(
+                    f"{k}={v[1]:.2f}|{v[2]:.2f}/{v[3]:.2f}|{v[0]}" for k, v in d.items()), flush=True)
         print(f"IMAGINE it={meta['it']} imag_reward_sum={r['imag']:.2f} real_reward_sum={r['real']:.2f} "
               f"imag/real={r['imag'] / max(abs(r['real']), 1e-6):.2f} survival imagined={r['surv_i']:.3f} real={r['surv_r']:.3f}", flush=True)
 

@@ -230,14 +230,18 @@ class Agent:
         head_mask = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive[:, :-1]], axis=1)
         mean = lambda x, m: jnp.sum(m * x) / jnp.maximum(m.sum(), 1.0)
 
+        # windows in which the episode ends by a real termination (fall), not a time limit, get extra weight in the
+        # latent-prediction and decoded-state losses (the model is least accurate, and too optimistic, near falls)
+        fall = (jnp.max(done[:, :k] * (1.0 - trunc[:, :k]), axis=1) > 0).astype(jnp.float32)[:, None]
+        alive_w = alive * (1.0 + c.done_weight * fall)
         err = jnp.mean((z_pred - target) ** 2, axis=-1)                    # [B, K]
-        jepa = mean(err, alive)
+        jepa = mean(err, alive_w)
         var_l, cov_l = _vicreg(z0)
         rew_l = mean((r_pred - symlog(rew[:, :k])) ** 2, head_mask)
         cont_target = 1.0 - done[:, :k] * (1.0 - trunc[:, :k])  # truncation is not termination
         cont_l = mean(optax.sigmoid_binary_cross_entropy(c_logit, cont_target), head_mask)
         contact_l, contact_m = self._contact_loss(ct_logit, batch["contact"][:, :k], head_mask)
-        phys_l, phys_m = self._phys_loss(wm_params, z_all, z_pred, batch, alive)
+        phys_l, phys_m = self._phys_loss(wm_params, z_all, z_pred, batch, alive_w)
 
         loss = (jepa + c.var_coef * var_l + c.cov_coef * cov_l + c.reward_coef * rew_l + c.cont_coef * cont_l
                 + c.contact_coef * contact_l + c.phys_coef * phys_l)
