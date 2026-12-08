@@ -1,0 +1,12 @@
+jpw.diagnose on J1 seed 7 (jepa_pods0.05_seed7: JEPA + PODS eta 0.05 + clip 3, curriculum off), 512 eps x2, windows from the first 40 steps of fresh episodes.
+it     eval   err@1 err@8 err@32  xy-drift@32  imag/real reward   survival imagined / real   ended-by (tilt/belly)
+3000   0.692  1.62  2.16  2.45    0.13 m       1.70 / 1.45        0.987 / 0.987             -
+6000   0.583  1.55  2.02  2.33    0.13 m       1.39 / -1.05       0.980 / 0.991             0.306 / 0.143
+9000   0.313  (model lines pending)                                                         0.548 / 0.200
+Per tile: it6000 stairs_down .45 stairs_up .21 boxes .52 rough .42 slopes ~1 flat 1.0 stones 0 climb_up .38 climb_down .87 gap .83
+          it9000 stairs_down .33 stairs_up .02 boxes .20 rough .08 slope_up .41 flat .70 climb_up .11 climb_down .39 gap .49
+Compare E4 (no PODS): err@32 3.0-3.4, xy-drift@32 0.6-0.8 m, survival imagined .98 / real .76-.90.
+Read: with PODS the early-window model fidelity is much better (err@32 2.3-2.5, drift 0.13 m) and the imagined-vs-real SURVIVAL gap is gone,
+yet success still falls 0.69 -> 0.58 -> 0.31 and episodes end by tilt/belly far more often. The window metrics cannot see the failure:
+imagined-minus-real reward grows (0.25 -> 2.4) and the damage concentrates on stairs_up, rough, boxes (and later flat/climb_down), i.e. states
+deeper in the episode that the first-40-step windows do not cover.
