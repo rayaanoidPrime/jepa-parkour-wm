@@ -1,0 +1,9 @@
+J1: JEPA agent + bounded PODS actor update (ac.pods=true, eta 0.05, pods_steps 4) + ac.cot_clip=3, curriculum off, ens4 unc1 latent_noise0.02,
+pred_horizon 8, 12k its, eval every 1000 on 1024 episodes (molab sb-95ce..., run names jepa_pods0.05_seed7 / _seed8). Interim, at it=8000.
+it:       1000  2000  3000  4000  5000  6000  7000  8000
+seed 7:   .151  .519  .699  .650  .604  .632  .579  .506
+seed 8:   .026  .394  .748  .588  .653  .566  .617  .569
+Peak-to-it8000 drop: seed7 0.19, seed8 0.18 (threshold for "fixed": <= 0.05 average over it 9000-12000). So far J1 does NOT prevent the decline;
+decline starts earlier (it ~4000) and is flatter than in the unmodified JEPA runs (E4: .71 @3500 -> .61 @8000).
+Comparison control: E4 (AMD, curriculum off, seed 7, 256-ep evals). J0 was dropped.
+J4 (jepa_pods0.05_recent500_seed7: same plus train.replay_capacity=500) launched at ~it 6600 of J1.
