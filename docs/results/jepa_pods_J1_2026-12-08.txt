@@ -7,3 +7,9 @@ Peak-to-it8000 drop: seed7 0.19, seed8 0.18 (threshold for "fixed": <= 0.05 aver
 decline starts earlier (it ~4000) and is flatter than in the unmodified JEPA runs (E4: .71 @3500 -> .61 @8000).
 Comparison control: E4 (AMD, curriculum off, seed 7, 256-ep evals). J0 was dropped.
 J4 (jepa_pods0.05_recent500_seed7: same plus train.replay_capacity=500) launched at ~it 6600 of J1.
+
+Update at it=9000: seed7 0.348 (return 52.8), seed8 0.291 (return 12.7) -> collapse. J1 FAILS to prevent the dip (drop from peak 0.35 / 0.46).
+Both J1 runs stopped at ~it 9100 (question answered). Next arms launched on the freed GPU share (seed 7, all with PODS 0.05 + clip 3, curriculum off):
+  jepa_pods0.05_phys5_seed7  (wm.phys_coef=5: heavier open-loop decoded-state loss)
+  jepa_pods0.05_noens_seed7  (wm.ens=0, no uncertainty penalty, no latent noise)
+and jepa_pods0.05_recent500_seed7 (J4, replay 500) still running (it=1000: 0.432).
