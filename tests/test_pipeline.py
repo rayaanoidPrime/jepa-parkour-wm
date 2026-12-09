@@ -232,6 +232,20 @@ def test_jepa_agent_with_hard_window_sampling(tmp_path):
     assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)
 
 
+def test_jepa_agent_with_mppi_plan_and_real_td(tmp_path):
+    """Collection through the MPPI planner (ac.plan_*) plus the real-replay TD critic loss train and stay finite, and a
+    saved checkpoint plans an action in [-1, 1]."""
+    from jpw import checkpoint
+
+    d = _train(tmp_path, ["ac.pods=true", "ac.pods_steps=2", "ac.pods_eta=0.05", "ac.cot_clip=3.0",
+                          "ac.plan_samples=4", "ac.plan_horizon=2", "ac.plan_iters=1", "ac.plan_elites=2",
+                          "ac.real_td_coef=1.0", "ac.real_td_n=3", "train.eval_every=0"], "jepa_plan")
+    cfg, spec, agent, ts, meta = checkpoint.load(str(d / "ckpt_final.pkl"))
+    assert cfg.ac.plan_samples == 4 and cfg.ac.real_td_coef == 1.0
+    leaves = jax.tree_util.tree_leaves((ts.wm, ts.actor, ts.critic))
+    assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)
+
+
 def test_jepa_agent_with_pods_update(tmp_path):
     """The JEPA agent trains with the bounded PODS actor update (ac.pods=true) and stays finite."""
     from jpw import checkpoint

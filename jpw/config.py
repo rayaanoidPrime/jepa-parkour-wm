@@ -105,6 +105,22 @@ class ACCfg:
     pods_eta: float = 0.1
     pods_steps: int = 4
     pods: bool = False   # agent=jepa: use the same bounded PODS actor update (needs pods_eta / pods_steps)
+    # TD-MPC2-style closed-loop MPPI planning (agent=jepa). plan_samples > 0: the executed action (collection AND eval) is
+    # the actor's prior action plus an MPPI-optimised perturbation: plan_samples candidate perturbation sequences of
+    # length plan_horizon per env (sample 0 = the pure prior), scored by the model's imagined return (analytic reward -
+    # unc penalty, bootstrapped by the critic), refit to the top plan_elites for plan_iters rounds. plan_std is the initial
+    # (and maximum) perturbation std, plan_temp the elite-weight sharpness (scores are divided by max(1, ret_scale)).
+    plan_samples: int = 0
+    plan_horizon: int = 4
+    plan_iters: int = 2
+    plan_elites: int = 8
+    plan_std: float = 0.3
+    plan_temp: float = 5.0
+    # real_td_coef > 0 (needs pods): the critic is ALSO regressed onto n-step returns of the REAL replay rewards bootstrapped
+    # from the target critic (TD-MPC2's value learning from real transitions), so its values are anchored to the sim and
+    # not only to model-imagined returns. real_td_n is the n of the n-step return.
+    real_td_coef: float = 0.0
+    real_td_n: int = 8
 
 
 @dataclass

@@ -190,7 +190,50 @@ class Agent:
         """Goal features (in the observation) + flattened heightmap: the actor / critic extras."""
         return jnp.concatenate([obs[..., go1_state.GOAL], hmap.reshape(*hmap.shape[:-2], -1)], -1)
 
+    def plan(self, ts: TrainState, obs, hmap, aux, key, deterministic=False, ema=False):
+        """TD-MPC2-style MPPI around the actor's prior (see ACCfg.plan_*). Each env's candidate perturbation sequences
+        [N, H, A] are scored by the imagined return (`_rollout`: analytic reward - unc penalty, critic bootstrap) and refit
+        to the top elites for `plan_iters` rounds; the executed action is clip(prior_a0 + perturbation_0). Eval / deterministic
+        uses the elite-weighted mean, collection adds the final std of noise (as TD-MPC2 does)."""
+        c = self.cfg.ac
+        n, N, H, A = obs.shape[0], c.plan_samples, c.plan_horizon, self.spec.act_dim
+        E = min(c.plan_elites, N)
+        key = jax.random.PRNGKey(0) if key is None else key
+        k_roll, k_it, k_fin = jax.random.split(key, 3)
+        actor_p = ts.actor_ema if ema else ts.actor
+        z0 = self.encode(ts.wm, obs, hmap)
+        zin0 = jnp.concatenate([z0, self.ext_features(obs, hmap)], -1)
+        prior = jnp.tanh(self.actor.apply(actor_p, zin0)[0])                       # [n, A]
+        rep = lambda x: jnp.repeat(x, N, axis=0)                                   # env-major [n * N, ...]
+        z0t, obst, auxt = rep(z0), rep(obs), rep(aux)
+        keys = jax.random.split(k_roll, H)
+        scale = jnp.maximum(1.0, ts.ret_scale)
+
+        def score(delta):                                                          # [n, N, H, A] -> [n, N]
+            d = delta.reshape(n * N, H, A).transpose(1, 0, 2)
+            zs, z_last, rs, cs, *_ = self._rollout(ts, actor_p, z0t, obst, auxt, keys, delta=d,
+                                                   std_override=1e-3, clip_act=True)
+            values = self.critic.apply(ts.critic_target, jnp.concatenate([zs, z_last[None]], 0))
+            return lambda_returns(rs, cs, values, c.gamma, c.lam)[0].reshape(n, N)
+
+        mean, std = jnp.zeros((n, H, A)), jnp.full((n, H, A), c.plan_std)
+        for k in jax.random.split(k_it, c.plan_iters):
+            eps = jax.random.normal(k, (n, N, H, A))
+            delta = jnp.clip(mean[:, None] + std[:, None] * eps, -2.0, 2.0).at[:, 0].set(0.0)   # sample 0 = the prior
+            sc = score(delta)
+            top, idx = jax.lax.top_k(sc, E)                                        # [n, E]
+            el = jnp.take_along_axis(delta, idx[:, :, None, None], axis=1)         # [n, E, H, A]
+            w = jax.nn.softmax(c.plan_temp * (top - top[:, :1]) / scale, axis=1)[:, :, None, None]
+            mean = jnp.sum(w * el, 1)
+            std = jnp.clip(jnp.sqrt(jnp.sum(w * (el - mean[:, None]) ** 2, 1)), 0.05, c.plan_std)
+        d0 = mean[:, 0]
+        if not deterministic:
+            d0 = d0 + std[:, 0] * jax.random.normal(k_fin, d0.shape)
+        return jnp.clip(prior + d0, -1.0, 1.0)
+
     def act(self, ts: TrainState, obs, key, hmap, deterministic=False, ema=False, aux=None):
+        if self.cfg.ac.plan_samples > 0 and aux is not None and self.task is not None:
+            return self.plan(ts, obs, hmap, aux, key, deterministic, ema)
         z = jnp.concatenate([self.encode(ts.wm, obs, hmap), self.ext_features(obs, hmap)], -1)
         mean, std = self.actor.apply(ts.actor_ema if ema else ts.actor, z)
         if deterministic:
@@ -316,7 +359,8 @@ class Agent:
         return ts.replace(wm=wm, wm_target=target, wm_opt=opt), m
 
     # ------------------------------------------ actor-critic in imagination
-    def _rollout(self, ts, actor_params, z0, obs0, aux0, keys, delta=None, return_actions=False):
+    def _rollout(self, ts, actor_params, z0, obs0, aux0, keys, delta=None, return_actions=False,
+                 std_override=None, clip_act=False):
         """Terrain-grounded imagination: the pose is integrated from decoded velocities, the heightmap and the goal
         features are recomputed at it each step (actor / critic extras and the dynamics' terrain input), and decoded
         states are scored by the AME2 goal reward. Returns the actor's full input per step (latent + extras), the
@@ -354,9 +398,13 @@ class Agent:
             mean, std = self.actor.apply(actor_params, zin)
             if a_cfg.imag_std > 0:  # imagination noise decoupled from the actor's (collection) noise
                 std = jnp.full_like(mean, a_cfg.imag_std)
+            if std_override is not None:    # planning: near-deterministic prior action
+                std = jnp.full_like(mean, std_override)
             a, logp = sample_tanh(mean, std, k)
             a_s = a
             a = a + d
+            if clip_act:
+                a = jnp.clip(a, -1.0, 1.0)
             if a_cfg.cot_clip > 0:
                 a = clip_cot(a, a_cfg.cot_clip)
             z1 = self.wm.apply(ts.wm, z, a, tf, method=WorldModel.step)
@@ -395,7 +443,7 @@ class Agent:
         out = (zs, zin_last, rs, cs, logps, p_cts, uncs, cuts)
         return out + (a_ss,) if return_actions else out
 
-    def _ac_update_pods(self, ts: TrainState, obs0, key, hmap0, aux0) -> tuple[TrainState, dict]:
+    def _ac_update_pods(self, ts: TrainState, obs0, key, hmap0, aux0, td_batch=None) -> tuple[TrainState, dict]:
         """NablaMimic-style bounded actor update: g = d(-return)/d(delta) with delta a zero perturbation of the sampled
         actions (per-sample clipped when ac.cot_clip > 0); the actor regresses tanh(mean) onto a_s - pods_eta * g / rms(g)
         in `pods_steps` minibatch steps (same optimiser, lr and EMA as the ordinary update)."""
@@ -441,7 +489,10 @@ class Agent:
         (actor, actor_opt), reg_l = jax.lax.scan(reg, (ts.actor, ts.actor_opt), idx)
 
         def critic_loss(cp):
-            return jnp.mean(aux["weight"] * (self.critic.apply(cp, aux["zs"]) - aux["rets"]) ** 2)
+            loss = jnp.mean(aux["weight"] * (self.critic.apply(cp, aux["zs"]) - aux["rets"]) ** 2)
+            if td_batch is not None and c.real_td_coef > 0:
+                loss = loss + c.real_td_coef * self._real_td_loss(ts, cp, td_batch)
+            return loss
 
         c_loss, g_c = jax.value_and_grad(critic_loss)(ts.critic)
         upd, critic_opt = self.critic_tx.update(self._pmean(g_c), ts.critic_opt, ts.critic)
@@ -456,10 +507,25 @@ class Agent:
         return ts.replace(actor=actor, actor_ema=actor_ema, actor_opt=actor_opt, critic=critic,
                           critic_opt=critic_opt, critic_target=critic_target, ret_scale=ret_scale), m
 
-    def ac_update(self, ts: TrainState, obs0, key, hmap0, aux0) -> tuple[TrainState, dict]:
+    def _real_td_loss(self, ts, critic_params, tb):
+        """n-step TD regression of the critic on REAL replay windows tb [B, n+1, ...]: target = sum_k g^k alive_k r_k +
+        g^n alive_n V_target(z_n), a done (fall or time limit) ends the return (the time left is in the goal features, so a
+        time-limit end is a true terminal)."""
+        c = self.cfg.ac
+        n = tb["obs"].shape[1] - 1
+        z = sg(self.encode(ts.wm, tb["obs"], tb["hmap"]))
+        zin = jnp.concatenate([z, self.ext_features(tb["obs"], tb["hmap"])], -1)           # [B, n+1, D]
+        alive = jnp.cumprod(1.0 - tb["done"][:, :n], axis=1)
+        alive = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive], 1)                   # alive_k, k = 0..n
+        disc = c.gamma ** jnp.arange(n)
+        boot = self.critic.apply(ts.critic_target, zin[:, n])
+        target = sg(jnp.sum(disc * alive[:, :n] * tb["rew"][:, :n], 1) + c.gamma ** n * alive[:, n] * boot)
+        return jnp.mean((self.critic.apply(critic_params, zin[:, 0]) - target) ** 2)
+
+    def ac_update(self, ts: TrainState, obs0, key, hmap0, aux0, td_batch=None) -> tuple[TrainState, dict]:
         c = self.cfg.ac
         if c.pods:
-            return self._ac_update_pods(ts, obs0, key, hmap0, aux0)
+            return self._ac_update_pods(ts, obs0, key, hmap0, aux0, td_batch)
         z0 = sg(self.encode(ts.wm, obs0, hmap0))
 
         def actor_loss(actor_params):
@@ -531,7 +597,10 @@ class Agent:
         def ac_body(ts, k):
             k_s, k_i = jax.random.split(k)
             b = replay.sample(rb, k_s, ac_batch, 1)
-            return self.ac_update(ts, b["obs"][:, 0], k_i, b["hmap"][:, 0], b["aux"][:, 0])
+            td = None
+            if self.cfg.ac.real_td_coef > 0:
+                td = replay.sample(rb, jax.random.fold_in(k_s, 1), ac_batch, self.cfg.ac.real_td_n + 1)
+            return self.ac_update(ts, b["obs"][:, 0], k_i, b["hmap"][:, 0], b["aux"][:, 0], td)
 
         new, wm_m = jax.lax.scan(wm_body, ts, jax.random.split(k_wm, t.wm_updates))
         new, ac_m = jax.lax.scan(ac_body, new, jax.random.split(k_ac, t.ac_updates))

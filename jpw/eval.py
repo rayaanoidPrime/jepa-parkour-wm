@@ -41,6 +41,8 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
     if only_levels is not None:
         sel *= np.asarray([[lv in only_levels] for lv in range(grid.num_levels)], np.float32)
     w = jnp.asarray((sel / sel.sum()).reshape(-1))
+    if hasattr(agent, "bind") and getattr(agent, "task", 1) is None:   # the MPPI planner needs the goal reward / heightmap lookup
+        agent.bind(env.unwrapped)
     reset = jax.jit(env.reset)
 
     @jax.jit
