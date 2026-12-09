@@ -1,0 +1,16 @@
+JEPA component ablations, first seed (seed 7), AMD job 7619, 2026-12-09. Success = within 0.5 m at time limit, 1024 eval episodes.
+Common: bounded PODS actor update (eta 0.05, 4 steps, cot_clip 3), ens4, unc 1, latent_noise 0.02, pred_horizon 8, env.curriculum=false, 10k its.
+
+jepa_pods0.05_noauxheads_noema_seed7  (wm.reward_coef=0 wm.cont_coef=0 wm.target_ema=0)
+  it 1000..9000: 0.469 0.701 0.799 0.740 0.750 0.740 0.688 0.648 0.435   (peak 0.799 at 3000, latent_std ~0.99 throughout)
+  Verdict: slow slide from it 4000, then a drop at 9000. Same dip as earlier arms; NOT a fix. No second seed.
+
+jepa_pods0.05_nojepaloss_novicreg_seed7  (wm.jepa_coef=0 wm.var_coef=0 wm.cov_coef=0)
+  it 1000..6000: 0.415 0.016 0.119 0.113 0.064 0.106 ; latent_std 0.68 (partial collapse). Stopped by hand at it ~6000.
+  Verdict: removing JEPA loss and VICReg together is not viable.
+
+jepa_pods0.05_noema_only_seed7  (wm.target_ema=0, heads kept)
+  it 1000, 2000: 0.139 0.534. CANCELLED at it ~4000 (an srun --overlap step inside job 7619 died when the batch script's `wait`
+  returned after the other run finished). Needs a standalone rerun.
+
+Note: eval noise at 1024 episodes is about +-2-3 points, so the 0.799 -> 0.688 -> 0.435 fall is real.
