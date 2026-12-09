@@ -1,0 +1,13 @@
+JEPA first-seed arms on molab sandbox sb-ca6c (RTX PRO 6000), seed 7, 2026-12-09. 1024 eval episodes.
+Common: bounded PODS actor update (eta 0.05, 4 steps, cot_clip 3), ens4, unc 1, latent_noise 0.02, pred_horizon 8, env.curriculum=false, 10k its.
+
+jepa_pods0.05_done5_seed7  (wm.done_weight=5: windows containing a fall weighted 1+5)
+  it 1000..9000: 0.094 0.690 0.488 0.659 0.622 0.749 0.524 0.448 0.560   (peak 0.749 at 6000; finished, ckpt_final saved)
+  Verdict: dips right after the peak (0.749 -> 0.448..0.560). Not a fix. No second seed.
+
+jepa_pods0.05_nojepaloss_seed7  (wm.jepa_coef=0: latent trained only by state/reward/contact heads + VICReg)
+  it 1000..6000: 0.015 0.306 0.400 0.348 0.033 0.001   (stopped by hand at it ~6000)
+  Verdict: slow learner, then collapses. Together with the AMD nojepaloss+novicreg arm, the JEPA loss looks necessary.
+
+Note: an earlier launch of these two crashed at start-up (both processes cloned the Go1 assets at the same moment); a stray second-seed
+process was killed. Both were relaunched from scratch and the numbers above are from the relaunch.
