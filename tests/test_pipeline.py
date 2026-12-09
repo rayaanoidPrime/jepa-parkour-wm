@@ -221,6 +221,55 @@ def test_replay_sample_hard_prefers_fall_windows():
     assert frac(hard) > frac(uni) + 0.05          # fall inside the window more often; look-ahead windows add precursors
 
 
+def test_failure_bank_keeps_old_falls_per_type():
+    """Falls enter a per-terrain reservoir with the window that ends at the fall, survive FIFO overwriting of the ring,
+    and sample_mixed draws them (with an empty bank it falls back to FIFO windows)."""
+    from jpw import replay
+    from jpw.spec import Spec
+
+    spec = Spec(obs_dim=3, act_dim=2, hmap_shape=(2, 2), contact_dim=1, aux_dim=1)
+    L, T, K, N = 4, 3, 5, 6
+    rb = replay.init(16, N, spec)
+    rb = rb.replace(bank=replay.init_bank(rb.data, K, L, T, jax.random.PRNGKey(0)))
+    add = jax.jit(replay.add_chunk)
+
+    def chunk(step, fall_env=None, cell=0):
+        c = {k: jnp.zeros((2, N, *v.shape[2:]), v.dtype) for k, v in rb.data.items()}
+        c["obs"] = c["obs"] + step                                   # a tag so windows are identifiable
+        c["ep_cell"] = jnp.zeros((2, N), jnp.int32)
+        if fall_env is not None:
+            c["done"] = c["done"].at[1, fall_env].set(1.0)
+            c["ep_cell"] = c["ep_cell"].at[1, fall_env].set(cell)
+        return c
+
+    for i in range(3):                                               # quiet steps fill the ring (size >= L)
+        rb = add(rb, chunk(i))
+    assert int(rb.bank["count"].sum()) == 0
+    rb = add(rb, chunk(10, fall_env=2, cell=4))                      # cell 4 % 3 = type 1
+    assert [int(x) for x in rb.bank["count"]] == [0, 1, 0]
+    win = rb.bank["store"]["done"][1 * K]                            # slot 0 of type 1
+    assert win.shape == (L,) and float(win[-1]) == 1.0 and float(win[:-1].sum()) == 0.0
+    for i in range(20, 30):                                          # the ring (16 rows) turns over completely
+        rb = add(rb, chunk(i))
+    assert int(rb.bank["count"][1]) == 1 and float(rb.data["done"].sum()) == 0.0   # fall is gone from the ring, kept in the bank
+    mixed = replay.sample_mixed(rb, jax.random.PRNGKey(1), 8, L, 0.0, 4, 0.5)
+    assert mixed["obs"].shape == (8, L, 3)
+    assert float(mixed["done"][4:].max(axis=1).min()) == 1.0         # the bank half = windows that end in a fall
+    empty = rb.replace(bank=replay.init_bank(rb.data, K, L, T, jax.random.PRNGKey(2)))
+    assert replay.sample_mixed(empty, jax.random.PRNGKey(3), 8, L, 0.0, 4, 0.5)["obs"].shape == (8, L, 3)
+
+
+def test_jepa_agent_with_failure_bank(tmp_path):
+    """The JEPA agent trains with wm.bank_frac > 0 and stays finite."""
+    from jpw import checkpoint
+
+    d = _train(tmp_path, ["wm.bank_frac=0.25", "wm.bank_per_type=64", "train.eval_every=0"], "jepa_bank")
+    cfg, spec, agent, ts, meta = checkpoint.load(str(d / "ckpt_final.pkl"))
+    assert cfg.wm.bank_frac == 0.25
+    leaves = jax.tree_util.tree_leaves((ts.wm, ts.actor, ts.critic))
+    assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)
+
+
 def test_jepa_agent_with_hard_window_sampling(tmp_path):
     """The JEPA agent trains with wm.hard_frac > 0 and stays finite."""
     from jpw import checkpoint

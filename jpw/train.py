@@ -88,6 +88,13 @@ def main(argv=None):
         rb, rb_sh = par.init_replay(t.replay_capacity, n, spec)
     else:
         rb = replay.init(t.replay_capacity, n, spec)
+        if cfg.wm.bank_frac > 0:   # persistent per-terrain failure bank (windows of the world-model sequence length)
+            nt = len(base_env._grid.types)
+            key, k_bank = jax.random.split(key)
+            rb = rb.replace(bank=replay.init_bank(rb.data, cfg.wm.bank_per_type, seq_len, nt, k_bank))
+            print(f"failure bank: {nt} terrain types x {cfg.wm.bank_per_type} windows of {seq_len} steps", flush=True)
+    if par and cfg.wm.bank_frac > 0:
+        raise ValueError("wm.bank_frac is not supported with multi-device replay (jpw.parallel)")
     filled = 0
 
     sampler = None
@@ -151,7 +158,7 @@ def main(argv=None):
             fin = done > 0
             sampler.update(cell[fin].astype(np.int64), (trunc[fin] > 0) & (gd[fin] < 0.5))
             env_state = set_weights(env_state, sampler.weights())
-        rb = add(rb, {k: v for k, v in out.items() if k in replay.FIELDS})
+        rb = add(rb, {k: v for k, v in out.items() if k in replay.FIELDS or k == "ep_cell"})
         filled = min(filled + t.collect_steps, t.replay_capacity)
         env_steps += t.collect_steps * n
         window_steps += t.collect_steps * n

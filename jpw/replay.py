@@ -12,6 +12,8 @@ done_t = 1. r_t, done_t and contact_t describe the state *after* applying a_t.
 """
 from __future__ import annotations
 
+from typing import Any
+
 import jax
 import jax.numpy as jnp
 from flax import struct
@@ -24,6 +26,7 @@ class Replay:
     data: dict          # field name -> [T, N, ...] (obs, act, rew, done, trunc, hmap, contact, aux)
     ptr: jax.Array      # int32 scalar: next row to write
     size: jax.Array     # int32 scalar: rows filled
+    bank: Any = None    # optional persistent failure bank (see `init_bank`); never evicted by the ring's FIFO
 
 
 def _shapes(spec: Spec) -> dict:
@@ -40,12 +43,79 @@ def init(capacity: int, num_envs: int, spec: Spec) -> Replay:
     return Replay(data, jnp.zeros((), jnp.int32), jnp.zeros((), jnp.int32))
 
 
+def init_bank(replay_data: dict, per_type: int, length: int, n_types: int, key: jax.Array) -> dict:
+    """Persistent failure bank: `per_type` windows of `length` consecutive steps ending in a fall (done and not trunc), one
+    reservoir per terrain type (cell % n_types), filled by reservoir sampling so old falls are never evicted by newer ones."""
+    store = {k: jnp.zeros((n_types * per_type, length, *v.shape[2:]), v.dtype) for k, v in replay_data.items()}
+    return {"store": store, "count": jnp.zeros((n_types,), jnp.int32), "key": key}
+
+
+def _bank_insert(rb_data: dict, bank: dict, chunk: dict, idx: jax.Array, size_after: jax.Array, per_type: int) -> dict:
+    """Reservoir-insert the windows that end at every fall in `chunk` (rows `idx` of the ring, already written)."""
+    cap = rb_data["obs"].shape[0]
+    n_types, length = bank["count"].shape[0], next(iter(bank["store"].values())).shape[1]
+    s, n = chunk["done"].shape
+    fall = ((chunk["done"] > 0) & (chunk["trunc"] <= 0) & (size_after >= length)).reshape(-1)      # [S*N]
+    typ = (chunk["ep_cell"] % n_types).reshape(-1).astype(jnp.int32)
+    step = jnp.repeat(jnp.arange(s), n)
+    env = jnp.tile(jnp.arange(n), s)
+    rows = (idx[step][:, None] - (length - 1) + jnp.arange(length)[None]) % cap                      # [C, L]
+    onehot = fall[:, None] & (typ[:, None] == jnp.arange(n_types)[None])                              # [C, T]
+    rank = jnp.sum(jnp.cumsum(onehot.astype(jnp.int32), 0) * onehot, 1)                               # 1-based within type
+    seen = bank["count"][typ] + rank                                                                  # falls seen incl. this one
+    k_new, k_slot, k_acc = jax.random.split(bank["key"], 3)
+    rand_slot = jax.random.randint(k_slot, seen.shape, 0, per_type)
+    keep = jax.random.uniform(k_acc, seen.shape) < per_type / jnp.maximum(seen, 1)
+    fill = seen <= per_type
+    slot = jnp.where(fill, seen - 1, rand_slot)
+    accept = fall & (fill | keep)
+    flat = jnp.where(accept, typ * per_type + slot, n_types * per_type)                               # out of range = dropped
+    store = {k: v.at[flat].set(rb_data[k][rows, env[:, None]].astype(v.dtype), mode="drop")
+             for k, v in bank["store"].items()}
+    return {"store": store, "count": bank["count"] + onehot.sum(0).astype(jnp.int32), "key": k_new}
+
+
 def add_chunk(rb: Replay, chunk: dict) -> Replay:
-    """Append a chunk of S time steps (arrays shaped [S, N, ...], keys = FIELDS)."""
+    """Append a chunk of S time steps (arrays shaped [S, N, ...], keys = FIELDS; with a failure bank also `ep_cell`)."""
     cap, s = rb.data["obs"].shape[0], chunk["obs"].shape[0]
     idx = (rb.ptr + jnp.arange(s)) % cap
     data = {k: v.at[idx].set(chunk[k].astype(v.dtype)) for k, v in rb.data.items()}
-    return Replay(data, (rb.ptr + s) % cap, jnp.minimum(rb.size + s, cap))
+    size = jnp.minimum(rb.size + s, cap)
+    bank = rb.bank
+    if bank is not None:
+        per_type = next(iter(bank["store"].values())).shape[0] // bank["count"].shape[0]
+        bank = _bank_insert(data, bank, chunk, idx, size, per_type)
+    return Replay(data, (rb.ptr + s) % cap, size, bank)
+
+
+def sample_bank(rb: Replay, key: jax.Array, batch: int) -> tuple[dict, jax.Array]:
+    """`batch` windows from the failure bank, terrain types drawn uniformly among those that hold any fall. Returns
+    ([batch, L, ...] arrays, has_data bool scalar)."""
+    bank = rb.bank
+    n_types = bank["count"].shape[0]
+    per_type = next(iter(bank["store"].values())).shape[0] // n_types
+    k_t, k_s = jax.random.split(key)
+    have = bank["count"] > 0
+    typ = jax.random.categorical(k_t, jnp.where(have, 0.0, -1e9), shape=(batch,))
+    filled = jnp.minimum(bank["count"][typ], per_type)
+    slot = jnp.floor(jax.random.uniform(k_s, (batch,)) * jnp.maximum(filled, 1)).astype(jnp.int32)
+    flat = typ * per_type + jnp.minimum(slot, jnp.maximum(filled, 1) - 1)
+    return {k: v[flat].astype(jnp.float32) for k, v in bank["store"].items()}, jnp.any(have)
+
+
+def sample_mixed(rb: Replay, key: jax.Array, batch: int, length: int, hard_frac: float, lookahead: int,
+                 bank_frac: float) -> dict:
+    """`sample_hard` for the FIFO part plus `bank_frac` of the batch from the persistent failure bank (windows must have
+    the bank's length). With an empty bank those rows are uniform FIFO windows."""
+    n_bank = int(round(batch * bank_frac)) if rb.bank is not None else 0
+    k_fifo, k_bank, k_fb = jax.random.split(key, 3)
+    fifo = sample_hard(rb, k_fifo, batch - n_bank, length, hard_frac, lookahead)
+    if n_bank <= 0:
+        return fifo
+    bwin, ok = sample_bank(rb, k_bank, n_bank)
+    fb = sample(rb, k_fb, n_bank, length)
+    bwin = {k: jnp.where(ok, bwin[k], fb[k]) for k in fb}
+    return {k: jnp.concatenate([fifo[k], bwin[k]], axis=0) for k in fifo}
 
 
 def sample(rb: Replay, key: jax.Array, batch: int, length: int) -> dict:

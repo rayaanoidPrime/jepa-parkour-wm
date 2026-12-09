@@ -45,6 +45,8 @@ class WMCfg:
     phys_coef: float = 1.0         # decoder head from the latent to the exact physical state (jpw.go1_state)
     jepa_coef: float = 1.0         # weight of the latent-prediction (JEPA) loss; 0 = latent trained only by the state / reward / contact heads (+ VICReg)
     hard_frac: float = 0.0         # fraction of each world-model batch drawn from windows that contain or lead up to a fall
+    bank_frac: float = 0.0         # fraction of each world-model batch drawn from the persistent per-terrain failure bank (0 = off)
+    bank_per_type: int = 2048      # failure windows kept per terrain type (reservoir sampled over the whole run)
     hard_lookahead: int = 16       # a window counts as hard if a fall happens within window length + this many steps
     done_weight: float = 0.0      # extra weight (x1+done_weight) on world-model windows that end in a fall (not a time limit)
     lr: float = 3e-4

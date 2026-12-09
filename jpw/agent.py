@@ -591,7 +591,8 @@ class Agent:
 
         def wm_body(ts, k):
             k_b, k_m = jax.random.split(k)
-            batch = replay.sample_hard(rb, k_b, wm_batch, seq_len, self.cfg.wm.hard_frac, self.cfg.wm.hard_lookahead)
+            batch = replay.sample_mixed(rb, k_b, wm_batch, seq_len, self.cfg.wm.hard_frac, self.cfg.wm.hard_lookahead,
+                                         self.cfg.wm.bank_frac)
             return self.wm_update(ts, batch, k_m)
 
         def ac_body(ts, k):
