@@ -1,0 +1,13 @@
+Runs on molab sandbox sb-ca6c (RTX PRO 6000), all seed 7, 10k its planned, 1024 eval episodes. The sandbox stopped answering at ~its 4000 of the
+newest runs (about 8 h after it was created); these are the last numbers seen. Checkpoints were on the sandbox and are not recoverable.
+
+jepa_pods0.05_hardwindows0.5_seed7  (wm.hard_frac=0.5, FIFO fall-window oversampling)
+  it 1000..9000: 0.436 0.648 0.722 0.028 0.418 0.106 0.247 0.036 0.074      -> collapse at 4000, never recovered. FAILED.
+
+jepa_pods0.05_failurebank0.25_seed7  (wm.bank_frac=0.25, wm.bank_per_type=2048: persistent per-terrain reservoir of fall windows, code in e92447b)
+  it 1000, 2000: 0.469 0.739                                                 -> lost before the dip window; UNTESTED.
+
+jepa_pods0.05_mppi16_realtd_seed7  (ac.plan_samples=16 plan_horizon=3 plan_iters=1 plan_elites=4, ac.real_td_coef=1, code in 2972c6f)
+  it 1000..3000: 0.101 0.602 0.502                                           -> lost before the dip window; UNTESTED.
+
+AMD (still running): jepa_pods0.05_noema_only_seed7 it 1000..3000: 0.172 0.560 0.683 (shared node, very slow).
