@@ -44,7 +44,9 @@ class WMCfg:
     contact_event_weight: float = 4.0  # extra weight on touchdown / liftoff transitions
     phys_coef: float = 1.0         # decoder head from the latent to the exact physical state (jpw.go1_state)
     jepa_coef: float = 1.0         # weight of the latent-prediction (JEPA) loss; 0 = latent trained only by the state / reward / contact heads (+ VICReg)
-    done_weight: float = 0.0       # extra weight (x1+done_weight) on world-model windows that end in a fall (not a time limit)
+    hard_frac: float = 0.0         # fraction of each world-model batch drawn from windows that contain or lead up to a fall
+    hard_lookahead: int = 16       # a window counts as hard if a fall happens within window length + this many steps
+    done_weight: float = 0.0      # extra weight (x1+done_weight) on world-model windows that end in a fall (not a time limit)
     lr: float = 3e-4
     batch: int = 512
     grad_clip: float = 1.0

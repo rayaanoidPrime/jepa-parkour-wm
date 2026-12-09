@@ -57,3 +57,28 @@ def sample(rb: Replay, key: jax.Array, batch: int, length: int) -> dict:
     off = jax.random.randint(k_off, (batch,), 0, jnp.maximum(rb.size - length + 1, 1))
     t = (oldest + off[:, None] + jnp.arange(length)[None]) % cap  # [B, L]
     return {k: v[t, env[:, None]].astype(jnp.float32) for k, v in rb.data.items()}
+
+
+def sample_hard(rb: Replay, key: jax.Array, batch: int, length: int, hard_frac: float, lookahead: int) -> dict:
+    """Like `sample`, but `hard_frac` of the batch is drawn from windows that contain, or lead up to (within `lookahead`
+    steps after the window start+length), a fall (done and not trunc). Fills with uniform windows if there are too few."""
+    n_hard = int(round(batch * hard_frac))
+    if n_hard <= 0:
+        return sample(rb, key, batch, length)
+    cap, n_envs = rb.data["obs"].shape[:2]
+    k_uni, k_env, k_off, k_pick = jax.random.split(key, 4)
+    uni = sample(rb, k_uni, batch - n_hard, length)
+    m = 16 * n_hard                                             # uniform candidates, then pick the hard ones
+    env = jax.random.randint(k_env, (m,), 0, n_envs)
+    oldest = jnp.where(rb.size == cap, rb.ptr, 0)
+    off = jax.random.randint(k_off, (m,), 0, jnp.maximum(rb.size - length + 1, 1))
+    span = length + lookahead
+    rows = off[:, None] + jnp.arange(span)[None]                # offsets from the oldest row
+    t_all = (oldest + rows) % cap
+    fell = rb.data["done"][t_all, env[:, None]] * (1.0 - rb.data["trunc"][t_all, env[:, None]])
+    fell = jnp.where(rows < rb.size, fell, 0.0)                 # look-ahead past the newest row does not count
+    p = (fell.max(axis=1) > 0).astype(jnp.float32) + 1e-6      # near-uniform fallback when nothing is hard
+    pick = jax.random.choice(k_pick, m, (n_hard,), p=p / p.sum())
+    t = t_all[pick, :length]
+    hard = {k: v[t, env[pick][:, None]].astype(jnp.float32) for k, v in rb.data.items()}
+    return {k: jnp.concatenate([uni[k], hard[k]], axis=0) for k in uni}

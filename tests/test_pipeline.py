@@ -202,6 +202,36 @@ def test_mimic_agent_trains_and_evaluates(tmp_path):
     assert np.isfinite(res["return"])
 
 
+def test_replay_sample_hard_prefers_fall_windows():
+    """sample_hard draws windows that contain or precede a fall far more often than uniform sampling does."""
+    from jpw import replay
+    from jpw.spec import Spec
+
+    spec = Spec(obs_dim=3, act_dim=2, hmap_shape=(2, 2), contact_dim=1, aux_dim=1)
+    rb = replay.init(200, 8, spec)
+    done = jnp.zeros((200, 8)).at[100, 0].set(1.0).at[50, 1].set(1.0)   # two falls in two of eight envs
+    chunk = {k: jnp.zeros_like(v) for k, v in rb.data.items()}
+    chunk["done"] = done
+    rb = replay.add_chunk(rb, chunk)
+    key = jax.random.PRNGKey(0)
+    uni = replay.sample_hard(rb, key, 512, 5, 0.0, 8)
+    hard = replay.sample_hard(rb, key, 512, 5, 0.5, 8)
+    assert hard["obs"].shape == uni["obs"].shape == (512, 5, 3)
+    frac = lambda b: float(jnp.mean(b["done"].max(axis=1)))
+    assert frac(hard) > frac(uni) + 0.05          # fall inside the window more often; look-ahead windows add precursors
+
+
+def test_jepa_agent_with_hard_window_sampling(tmp_path):
+    """The JEPA agent trains with wm.hard_frac > 0 and stays finite."""
+    from jpw import checkpoint
+
+    d = _train(tmp_path, ["wm.hard_frac=0.5", "train.eval_every=0"], "jepa_hard")
+    cfg, spec, agent, ts, meta = checkpoint.load(str(d / "ckpt_final.pkl"))
+    assert cfg.wm.hard_frac == 0.5
+    leaves = jax.tree_util.tree_leaves((ts.wm, ts.actor, ts.critic))
+    assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)
+
+
 def test_jepa_agent_with_pods_update(tmp_path):
     """The JEPA agent trains with the bounded PODS actor update (ac.pods=true) and stays finite."""
     from jpw import checkpoint
