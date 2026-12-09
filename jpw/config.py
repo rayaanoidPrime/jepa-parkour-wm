@@ -40,6 +40,7 @@ class WMCfg:
     reward_coef: float = 1.0
     cont_coef: float = 1.0
     contact_coef: float = 1.0      # per-foot contact prediction
+    cont_fall_weight: float = 0.0      # extra BCE weight on the fall class of the continue head (target 0): w = 1 + this
     contact_pos_weight: float = 1.0    # upweight "in contact" flags in the BCE
     contact_event_weight: float = 4.0  # extra weight on touchdown / liftoff transitions
     phys_coef: float = 1.0         # decoder head from the latent to the exact physical state (jpw.go1_state)
@@ -112,6 +113,13 @@ class ACCfg:
     # length plan_horizon per env (sample 0 = the pure prior), scored by the model's imagined return (analytic reward -
     # unc penalty, bootstrapped by the critic), refit to the top plan_elites for plan_iters rounds. plan_std is the initial
     # (and maximum) perturbation std, plan_temp the elite-weight sharpness (scores are divided by max(1, ret_scale)).
+    # critic_ens > 1: an ensemble of that many critics; every bootstrapped value (imagined lambda-returns, n-step real TD,
+    # the planner) uses the MIN over members (TD-MPC2 / RAVL-style pessimism against value overestimation at the truncated
+    # end of a rollout), each member regresses onto the same target.
+    critic_ens: int = 1
+    # learned_cont: the imagined continue probability is the analytic one times the learned fall head P(continue | z, a)
+    # (trained with wm.cont_fall_weight upweighting the rare fall class), so the model's own fall belief also ends rollouts.
+    learned_cont: bool = False
     plan_samples: int = 0
     plan_horizon: int = 4
     plan_iters: int = 2

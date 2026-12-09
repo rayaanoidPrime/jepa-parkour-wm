@@ -229,7 +229,7 @@ def grad_agreement(agent, ts, obs, aux, hm, keys_seed=0, B=512, pairs=((0, 8), (
         o, a_, h = obs[t0, :B], aux[t0, :B], hm[t0, :B]
         z0 = jax.lax.stop_gradient(agent.encode(ts.wm, o, h))
         zs, zl, rs, cs, logps, *_ = agent._rollout(ts, ap, z0, o, a_, jax.random.split(key, c.horizon))
-        values = agent.critic.apply(ts.critic_target, jnp.concatenate([zs, zl[None]], 0))
+        values = agent.value(ts.critic_target, jnp.concatenate([zs, zl[None]], 0))
         rets = lambda_returns(rs, cs, values, c.gamma, c.lam)
         disc = c.gamma * cs
         w = jax.lax.stop_gradient(jnp.concatenate([jnp.ones_like(disc[:1]), jnp.cumprod(disc, 0)[:-1]], 0))

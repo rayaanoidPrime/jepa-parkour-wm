@@ -15,7 +15,7 @@ from jpw import go1_state, replay
 from jpw import goal_task as gt
 from jpw import terrain_grid as tg
 from jpw.config import Config
-from jpw.models import Actor, Critic, WorldModel, sample_tanh, symlog
+from jpw.models import Actor, Critic, CriticEns, WorldModel, sample_tanh, symlog
 from jpw.spec import Spec
 
 sg = jax.lax.stop_gradient
@@ -112,7 +112,7 @@ class Agent:
         if a.cut_eta > 0 and w.foot_feat < 3:
             raise ValueError("ac.cut_eta needs wm.foot_feat >= 3 (the support test reads a 3 x 3 patch under each foot)")
         self.actor = Actor(spec.act_dim, a.hidden, a.depth, a.min_std, a.max_std, a.fixed_std)
-        self.critic = Critic(a.hidden, a.depth)
+        self.critic = CriticEns(a.hidden, a.depth, a.critic_ens) if a.critic_ens > 1 else Critic(a.hidden, a.depth)
         t = cfg.train
 
         def lr(base, updates_per_iter):  # cosine decay to 0.1x over t.lr_decay_iters iterations
@@ -146,6 +146,11 @@ class Agent:
             wm_opt=self.wm_tx.init(wm), actor_opt=self.actor_tx.init(actor),
             critic_opt=self.critic_tx.init(critic), ret_scale=jnp.ones(()),
         )
+
+    def value(self, params, z):
+        """Bootstrap value: the critic, or the min over the critic ensemble's members."""
+        v = self.critic.apply(params, z)
+        return jnp.min(v, 0) if self.cfg.ac.critic_ens > 1 else v
 
     def _pmean(self, x):
         return jax.lax.pmean(x, self.axis) if self.axis else x
@@ -213,7 +218,7 @@ class Agent:
             d = delta.reshape(n * N, H, A).transpose(1, 0, 2)
             zs, z_last, rs, cs, *_ = self._rollout(ts, actor_p, z0t, obst, auxt, keys, delta=d,
                                                    std_override=1e-3, clip_act=True)
-            values = self.critic.apply(ts.critic_target, jnp.concatenate([zs, z_last[None]], 0))
+            values = self.value(ts.critic_target, jnp.concatenate([zs, z_last[None]], 0))
             return lambda_returns(rs, cs, values, c.gamma, c.lam)[0].reshape(n, N)
 
         mean, std = jnp.zeros((n, H, A)), jnp.full((n, H, A), c.plan_std)
@@ -282,7 +287,8 @@ class Agent:
         var_l, cov_l = _vicreg(z0)
         rew_l = mean((r_pred - symlog(rew[:, :k])) ** 2, head_mask)
         cont_target = 1.0 - done[:, :k] * (1.0 - trunc[:, :k])  # truncation is not termination
-        cont_l = mean(optax.sigmoid_binary_cross_entropy(c_logit, cont_target), head_mask)
+        cont_w = 1.0 + c.cont_fall_weight * (1.0 - cont_target)
+        cont_l = mean(cont_w * optax.sigmoid_binary_cross_entropy(c_logit, cont_target), head_mask)
         contact_l, contact_m = self._contact_loss(ct_logit, batch["contact"][:, :k], head_mask)
         phys_l, phys_m = self._phys_loss(wm_params, z_all, z_pred, batch, alive_w)
 
@@ -416,6 +422,8 @@ class Agent:
             else:
                 unc = jnp.zeros(z.shape[:-1])
             c_prob = jax.nn.sigmoid(self.wm.apply(ts.wm, z, a, method=WorldModel.contact_logit))
+            p_cont = (jax.nn.sigmoid(self.wm.apply(ts.wm, z, a, method=WorldModel.cont_logit))
+                      if a_cfg.learned_cont else 1.0)
             p1 = go1_state.split(self.decode_phys(ts.wm, z1))
             nxt = {"g": p1["gravity"], "jpos": p1["jpos"], "linvel": p1["linvel"], "gyro": p1["gyro"],
                    "feet_vel": p1["feet_vel"]}
@@ -432,7 +440,7 @@ class Agent:
                 cut = sg(jnp.any((c_prob > 0.5) & (pc_prev < 0.5) & (uns > a_cfg.cut_eta), -1)).astype(jnp.float32)
                 nxt_carry = jax.tree_util.tree_map(
                     lambda x: jnp.where(cut.reshape((nb,) + (1,) * (x.ndim - 1)) > 0, sg(x), x), nxt_carry)
-            return nxt_carry, (zin, r, 1.0 - d_, logp, jnp.mean(c_prob), jnp.mean(unc), jnp.mean(cut), sg(a_s))
+            return nxt_carry, (zin, r, (1.0 - d_) * p_cont, logp, jnp.mean(c_prob), jnp.mean(unc), jnp.mean(cut), sg(a_s))
 
         carry0 = (z0, a0, pos0, yaw0, s0["gravity"], s0["jpos"], tl0, obs0[..., go1_state.CONTACT])
         if delta is None:
@@ -456,7 +464,7 @@ class Agent:
         def objective(delta):
             zs, z_last, rs, cs, logps, p_cts, uncs, cuts, a_ss = self._rollout(
                 ts, ts.actor, z0, obs0, aux0, keys, delta=delta, return_actions=True)
-            values = self.critic.apply(ts.critic_target, jnp.concatenate([zs, z_last[None]], 0))
+            values = self.value(ts.critic_target, jnp.concatenate([zs, z_last[None]], 0))
             rets = lambda_returns(rs, cs, values, c.gamma, c.lam)
             disc = c.gamma * cs
             weight = sg(jnp.concatenate([jnp.ones_like(disc[:1]), jnp.cumprod(disc, 0)[:-1]], 0))
@@ -518,7 +526,7 @@ class Agent:
         alive = jnp.cumprod(1.0 - tb["done"][:, :n], axis=1)
         alive = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive], 1)                   # alive_k, k = 0..n
         disc = c.gamma ** jnp.arange(n)
-        boot = self.critic.apply(ts.critic_target, zin[:, n])
+        boot = self.value(ts.critic_target, zin[:, n])
         target = sg(jnp.sum(disc * alive[:, :n] * tb["rew"][:, :n], 1) + c.gamma ** n * alive[:, n] * boot)
         return jnp.mean((self.critic.apply(critic_params, zin[:, 0]) - target) ** 2)
 
@@ -534,7 +542,7 @@ class Agent:
             # (analytic policy gradients, as in Dreamer / SHAC / SuperMimic).
             zs, z_last, rs, cs, logps, p_cts, uncs, cuts = self._rollout(ts, actor_params, z0, obs0, aux0, keys)
             z_all = jnp.concatenate([zs, z_last[None]], 0)
-            values = self.critic.apply(ts.critic_target, z_all)
+            values = self.value(ts.critic_target, z_all)
             rets = lambda_returns(rs, cs, values, c.gamma, c.lam)  # [H, B]
             disc = c.gamma * cs
             weight = sg(jnp.concatenate([jnp.ones_like(disc[:1]), jnp.cumprod(disc, 0)[:-1]], 0))

@@ -156,6 +156,20 @@ class Critic(nn.Module):
         return MLP(self.hidden, self.depth, 1)(z)[..., 0]
 
 
+class CriticEns(nn.Module):
+    """`size` independent critics (separate parameters, stacked on a leading axis): z[..., D] -> [size, ...]. TD-MPC2 uses
+    5 Q-functions and bootstraps from the min of 2; here the agent bootstraps from the min over members (`Agent.value`)."""
+    hidden: int
+    depth: int
+    size: int
+
+    @nn.compact
+    def __call__(self, z):
+        vm = nn.vmap(Critic, variable_axes={"params": 0}, split_rngs={"params": True}, in_axes=None, out_axes=0,
+                     axis_size=self.size)
+        return vm(self.hidden, self.depth)(z)
+
+
 def sample_tanh(mean, std, key):
     """Reparameterised tanh-Gaussian sample and its log-probability."""
     eps = jax.random.normal(key, mean.shape)

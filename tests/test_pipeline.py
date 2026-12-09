@@ -270,6 +270,22 @@ def test_jepa_agent_with_failure_bank(tmp_path):
     assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)
 
 
+def test_jepa_agent_with_critic_ensemble_learned_cont_and_bank(tmp_path):
+    """The TD-MPC2-flavoured arm (failure bank + critic ensemble min + learned continue with a weighted fall class +
+    real-data TD + MPPI planner) trains, stays finite, and reloads from a checkpoint."""
+    from jpw import checkpoint
+
+    d = _train(tmp_path, ["ac.pods=true", "ac.pods_steps=2", "ac.pods_eta=0.05", "ac.cot_clip=3.0", "ac.critic_ens=3",
+                          "ac.learned_cont=true", "wm.cont_fall_weight=5.0", "ac.real_td_coef=1.0", "ac.real_td_n=3",
+                          "ac.plan_samples=4", "ac.plan_horizon=2", "ac.plan_iters=1", "ac.plan_elites=2",
+                          "wm.bank_frac=0.25", "wm.bank_per_type=32", "train.eval_every=0"], "jepa_tdmpc2like")
+    cfg, spec, agent, ts, meta = checkpoint.load(str(d / "ckpt_final.pkl"))
+    assert cfg.ac.critic_ens == 3 and cfg.ac.learned_cont
+    assert jax.tree_util.tree_leaves(ts.critic)[0].shape[0] == 3        # stacked ensemble parameters
+    leaves = jax.tree_util.tree_leaves((ts.wm, ts.actor, ts.critic))
+    assert all(bool(jnp.all(jnp.isfinite(x))) for x in leaves)
+
+
 def test_jepa_agent_with_hard_window_sampling(tmp_path):
     """The JEPA agent trains with wm.hard_frac > 0 and stays finite."""
     from jpw import checkpoint
