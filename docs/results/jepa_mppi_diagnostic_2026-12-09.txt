@@ -1,0 +1,18 @@
+Eval-time MPPI planner on done5 checkpoints (jepa_pods0.05_done5_seed7, seed 7), molab sb-ca6c, 256 episodes each (+-5 pts noise).
+Planner: ac.plan_samples=32 plan_horizon=4 plan_iters=2 plan_elites=6 (sample 0 = the pure actor prior), scored by the model's imagined
+return (analytic reward - unc penalty, critic bootstrap). Question: does closed-loop planning through the same model/critic recover the
+post-dip policy (=> the actor is the culprit) or not (=> the model / value heads are)?
+
+ckpt it 6000 (peak)   actor 0.734   MPPI 0.711
+  stairs_down .78->.96  stairs_up .43->.26  boxes .92->.88  rough .75->.71  slope_down 1.0->1.0  slope_up .92->.96
+  flat 1->1  stones 0->0  climb_up .43->.14  climb_down .82->1.0  gap .86->.86
+ckpt it 9000 (dipped) actor 0.598   MPPI 0.578
+  stairs_down .04->.04  stairs_up .13->.00  boxes .88->.76  rough .62->.62  slope_down .75->.71  slope_up .96->1.0
+  flat 1->1  stones 0->0  climb_up .25->.29  climb_down 1.0->1.0  gap .93->.93
+
+Reading: planning with the same model + critic does NOT recover the dipped checkpoint (0.578 vs 0.598) and does not help at the peak
+(0.711 vs 0.734). The dip is concentrated on stairs_down (0.78 -> 0.04) and the planner leaves it at 0.04: the model/value heads still
+rate those states as fine. So the fault is in what the model + critic believe, not (only) in the actor's exploitation of them.
+Planner changes are mixed per tile: better going down (stairs_down, climb_down at the peak), worse going up (stairs_up, climb_up).
+
+Not a fix by itself. Next: jepa_pods0.05_mppi16_realtd_seed7 trains with planner collection + critic TD on real replay returns.
