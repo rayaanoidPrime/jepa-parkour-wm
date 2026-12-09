@@ -1,0 +1,12 @@
+jpw.diagnose --late on done5 checkpoints (jepa_pods0.05_done5_seed7), per tile type, windows of 300 steps starting at t0 steps into an episode.
+Format: err@32 | survival imagined/real | n windows.  (Only the deepest informative window, t0=128, and the overall IMAGINE line shown.)
+
+it 6000 (peak 0.749)   t0=128: stairs_down 2.44|0.96/0.88|78  stairs_up 3.17|0.94/0.70|54  stones 3.63|0.57/0.33|15  climb_up 1.97|0.95/0.81|69
+                       overall: imag/real reward 1.19, survival imagined 0.977 real 0.945
+it 9000 (dipped 0.56)  t0=128: stairs_down 3.43|0.87/0.43|35  stairs_up 2.77|0.90/0.60|58  stones 3.43|0.70/0.43|37  climb_up 2.47|0.86/0.78|64
+                       overall: imag/real reward 2.04, survival imagined 0.965 real 0.921
+
+Reading: at the dip the model's imagined survival on stairs_down deep in an episode is 0.87 against 0.43 real (0.96/0.88 at the peak), while the
+32-step state error barely moves (2.4 -> 3.4, same range as other tiles). The optimism about falls grows exactly on the tiles whose real success
+collapses, with flat average error: consistent with the model no longer representing falls there. Imagined reward / real reward doubles (1.19 -> 2.04).
+Does not by itself separate "forgot falls the FIFO dropped" from "never learned them"; jepa_pods0.05_failurebank0.25_seed7 tests the first.
