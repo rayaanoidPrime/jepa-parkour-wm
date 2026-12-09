@@ -34,10 +34,12 @@ class Policy(nn.Module):
     act_dim: int
     hidden: int = 512
     init_std: float = 0.3
+    goal: bool = True   # False: command-tracking policy (proprioception incl. the 3-d command + heightmap only)
 
     @nn.compact
     def __call__(self, obs, hmap):
-        x = jnp.concatenate([obs[..., :PROPRIO], obs[..., go1_state.GOAL], HeightmapCNN(16, 128)(hmap)], -1)
+        parts = [obs[..., :PROPRIO]] + ([obs[..., go1_state.GOAL]] if self.goal else []) + [HeightmapCNN(16, 128)(hmap)]
+        x = jnp.concatenate(parts, -1)
         log_std = self.param("log_std", lambda *_: jnp.full((self.act_dim,), np.log(self.init_std), jnp.float32))
         return MLP(self.hidden, 3, self.act_dim)(x), log_std
 
@@ -63,7 +65,7 @@ class PPOState:
 class PPO:
     def __init__(self, spec, args):
         self.spec, self.args = spec, args
-        self.pi, self.v = Policy(spec.act_dim), Value()
+        self.pi, self.v = Policy(spec.act_dim, goal=not getattr(args, "no_goal", False)), Value()
         self.tx = optax.chain(optax.clip_by_global_norm(1.0), optax.adam(args.lr))
 
     def init(self, key):
@@ -182,6 +184,7 @@ def main(argv=None):
     p.add_argument("--lam", type=float, default=0.95)
     p.add_argument("--ent", type=float, default=0.003)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--no-goal", action="store_true", help="command-tracking policy (use with --set env.cmd_mode=1)")
     p.add_argument("--eval-every", type=int, default=50)
     p.add_argument("--eval-episodes", type=int, default=256)
     p.add_argument("--log-every", type=int, default=10)
@@ -234,7 +237,12 @@ def main(argv=None):
             print(f"[it {it} steps {env_steps}] reward/step={float(info['reward']):.4f} done={float(info['done']):.4f} "
                   f"pg={float(info['pg']):.4f} vf={float(info['vf']):.3f} std={float(info['std']):.3f} "
                   f"sps={env_steps / (time.time() - t0):.0f}", flush=True)
-        if args.eval_every and it > 0 and it % args.eval_every == 0:
+        if cfg.env.cmd_mode and it % args.eval_every == 0:   # tracker: per-terrain-type failure rate instead of goal success
+            ty = cell % len(grid.types)
+            tr_f = np.asarray(jax.device_get(info["trunc"])) > 0
+            fail = (d > 0) & ~tr_f
+            print("TYPES it=%d " % it + "  ".join(f"{t}={fail[ty == k].mean():.4f}" for k, t in enumerate(grid.types)), flush=True)
+        elif args.eval_every and it > 0 and it % args.eval_every == 0:
             res = run_eval(it, args.eval_episodes, it)
             s = res["goal_success_rate"]
             print(f"EVAL it={it} success={s:.3f} return={res['return']:.1f} (best {max(best, s):.3f})", flush=True)
@@ -242,6 +250,8 @@ def main(argv=None):
                 best = s
                 save("best", it)
     save("final", args.iters - 1)
+    if cfg.env.cmd_mode:
+        return
     res = run_eval(args.iters, 1024, 1234)
     by_type = "  ".join(f"{k}={s / max(c, 1):.2f}" for k, (c, s) in res["by_type"].items())
     print(f"FINAL success={res['goal_success_rate']:.3f} return={res['return']:.1f} TYPES {by_type}", flush=True)

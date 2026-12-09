@@ -18,6 +18,7 @@ class EnvCfg:
     pit_scale: float = 1.0         # depth multiplier of the stepping stones' / gap's pits (1 = 0.8-1.5 m)
     stones_share: float = 0.0      # share of episodes on stepping stones (0 = the default prior, 0.25)
     goal_rate_weight: float = -0.01   # action-rate penalty of the goal reward (TGI-G1 uses -0.1)
+    cmd_mode: int = 0              # 0 = goal task; 1 = velocity-command tracking task (low-level tracker for the hierarchy)
     # Success-guided curriculum (jpw.curriculum)
     curriculum: bool = True
     sgs_target: float = 0.8

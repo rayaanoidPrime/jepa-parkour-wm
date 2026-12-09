@@ -63,8 +63,10 @@ _SCENE_XML = """<mujoco model="go1 tiles scene">
 """
 
 
-def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, stones_share: float = 0.0):
-    """Returns (unwrapped Go1Tiles env, TerrainGrid)."""
+def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, stones_share: float = 0.0,
+              cmd_mode: int = 0):
+    """Returns (unwrapped Go1Tiles env, TerrainGrid). cmd_mode=1: velocity-command tracking task (random commands,
+    Playground joystick reward, same terrain) used to train the low-level tracker of the hierarchy."""
     from mujoco import mjx
     from mujoco_playground._src import mjx_env
     from mujoco_playground._src.locomotion.go1 import base as go1_base
@@ -97,6 +99,13 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
                 self, field.height, pit_z=FALL_Z, weights={"rate": goal_rate_weight}, tile_size=tg.TILE)
 
         def sample_command(self, rng, x_k):
+            if cmd_mode == 1:   # tracker training: Playground's command process with tamer ranges (stairs / boxes)
+                saved = self._cmd_a
+                self._cmd_a = jnp.array([1.0, 0.4, 1.0])
+                try:
+                    return super().sample_command(rng, x_k)
+                finally:
+                    self._cmd_a = saved
             return jnp.zeros(3)  # the goal drives the policy
 
         def reset(self, rng):
@@ -145,6 +154,21 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
             steps = state.info.get("steps", jnp.zeros(()))
             phys0 = gs.phys_targets(gs.obs_vector(state.obs), gs.aux_from_data(state.data, feet))
             out = super().step(state, action)
+            if cmd_mode == 1:   # command tracking: keep the joystick reward, add the tiles terminations
+                q = out.data.qpos
+                pos = q[:3]
+                finite = jnp.all(jnp.isfinite(q)) & jnp.all(jnp.isfinite(out.data.qvel))
+                g_z = gs.split(gs.phys_targets(gs.obs_vector(out.obs), gs.aux_from_data(out.data, feet)))["gravity"][2]
+                hb = pos[2] - field.height(pos[0], pos[1])
+                out_tile = jnp.any(jnp.abs(pos[:2] - tile) > tg.TILE / 2 - 0.05)
+                tilt = -g_z < jnp.cos(self._goal_reward.term_angle)
+                belly = hb < self._goal_reward.term_height
+                fell = (pos[2] < FALL_Z) | ~finite
+                bad = tilt | belly | fell | out_tile
+                out.info["why"] = jnp.stack([tilt, belly, fell, out_tile, out.done > 0]).astype(jnp.float32)
+                out.info["goal_dist"] = jnp.asarray(99.0)
+                return out.replace(reward=jnp.where(finite, out.reward, 0.0),
+                                   done=jnp.maximum(out.done, bad.astype(out.done.dtype)))
             phys1 = gs.phys_targets(gs.obs_vector(out.obs), gs.aux_from_data(out.data, feet))
             q = out.data.qpos
             pos, yaw = q[:3], gt.yaw_from_quat(q[3:7])
