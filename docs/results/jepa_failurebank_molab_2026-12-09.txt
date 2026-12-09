@@ -1,0 +1,11 @@
+jepa_pods0.05_failurebank0.25_seed7 (molab sb-ca6c, first seed, 1024-episode evals, +-2-3 pts)
+wm.bank_frac=0.25 wm.bank_per_type=2048: persistent per-terrain reservoir of fall windows
+  it:       1000  2000  3000  4000  5000  6000  7000
+  success:  0.469 0.739 0.581 0.730 0.717 0.607 0.376
+Verdict: dips (0.739 -> 0.376 at it 7000). Fails the >=0.66 gate; no second seed.
+The bank alone does not fix the dip, so "FIFO forgets falls" is at most part of the cause.
+
+jepa_pods0.05_mppi16_realtd_seed7 (planner + real-data critic TD, no bank)
+  it 4000-8000: 0.638 0.522 0.606 0.562 0.610. Flat, no dip, no gain.
+done5 per-tile diag, ckpt 9000: stairs_down survival 0.87 imagined / 0.43 real, stairs_up 0.90 / 0.60 (t0=128).
+Next: bank0.25_realtd launched (jw11), then criticens5, tgicut.
