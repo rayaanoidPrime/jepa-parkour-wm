@@ -19,6 +19,8 @@ class EnvCfg:
     stones_share: float = 0.0      # share of episodes on stepping stones (0 = the default prior, 0.25)
     goal_rate_weight: float = -0.01   # action-rate penalty of the goal reward (TGI-G1 uses -0.1)
     cmd_mode: int = 0              # 0 = goal task; 1 = velocity-command tracking task (low-level tracker for the hierarchy)
+                                   # 2 = hierarchy: 3-d command action through the frozen tracker `tracker_ckpt`
+    tracker_ckpt: str = ""
     # Success-guided curriculum (jpw.curriculum)
     curriculum: bool = True
     sgs_target: float = 0.8

@@ -377,7 +377,8 @@ class Agent:
         s0 = go1_state.split(go1_state.phys_targets(obs0[..., :go1_state.OBS_DIM], aux0))
         pos0, yaw0 = aux0[..., :3], gt.yaw_from_quat(aux0[..., 3:7])
         gxy, gyaw, tl0 = gt.goal_from_features(pos0, yaw0, obs0[..., go1_state.GOAL])
-        a0 = obs0[..., go1_state.LAST_ACT]
+        a0 = (obs0[..., go1_state.LAST_ACT] if self.spec.act_dim == 12   # hierarchy (3-d commands): no previous command in obs
+              else jnp.zeros(obs0.shape[:-1] + (self.spec.act_dim,), obs0.dtype))
         nb = z0.shape[0]
         foot_n = self.cfg.wm.foot_feat
 
@@ -429,7 +430,9 @@ class Agent:
                    "feet_vel": p1["feet_vel"]}
             pos1, yaw1 = gt.pose_step(pos, yaw, nxt["linvel"], nxt["g"], nxt["gyro"], dt)
             tl1 = tl - dt
-            r, d_, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob,
+            # hierarchy (3-d commands): the reward's action terms are zero-weighted, feed it zero joint actions
+            ra, rap = (a, a_prev) if a.shape[-1] == 12 else (jnp.zeros(a.shape[:-1] + (12,)),) * 2
+            r, d_, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, ra, rap, c_prob,
                                 tile_xy=tile_xy)
             r = r - a_cfg.unc_coef * unc
             nxt_carry = (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1, sg(c_prob))

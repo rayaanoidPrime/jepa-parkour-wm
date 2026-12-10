@@ -45,7 +45,7 @@ def make_env(cfg: EnvCfg):
     from jpw import tgi_env
 
     env, _ = tgi_env.build_env(cfg.terrain_seed, cfg.goal_rate_weight, cfg.pit_scale, cfg.stones_share,
-                                 cmd_mode=cfg.cmd_mode)
+                                 cmd_mode=cfg.cmd_mode, tracker_ckpt=cfg.tracker_ckpt)
     rand_fn = None
     if cfg.domain_randomization:
         from jpw.randomize import make_randomization_fn

@@ -64,9 +64,11 @@ _SCENE_XML = """<mujoco model="go1 tiles scene">
 
 
 def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, stones_share: float = 0.0,
-              cmd_mode: int = 0):
+              cmd_mode: int = 0, tracker_ckpt: str = ""):
     """Returns (unwrapped Go1Tiles env, TerrainGrid). cmd_mode=1: velocity-command tracking task (random commands,
-    Playground joystick reward, same terrain) used to train the low-level tracker of the hierarchy."""
+    Playground joystick reward, same terrain) used to train the low-level tracker of the hierarchy.
+    cmd_mode=2: hierarchy. The 3-d action is a velocity command (vx, vy, wz); a frozen tracker (`tracker_ckpt`, a
+    jpw.ppo --no-goal checkpoint) turns it into the 12 joint targets; reward and terminations are the goal task's."""
     from mujoco import mjx
     from mujoco_playground._src import mjx_env
     from mujoco_playground._src.locomotion.go1 import base as go1_base
@@ -79,7 +81,32 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
     prior_cell = np.tile(grid.prior(), grid.num_levels).astype(np.float32)  # type prior spread over levels
     prior_cell = jnp.asarray(prior_cell / prior_cell.sum())
 
+    low_level = None
+    if cmd_mode == 2:
+        import pickle
+
+        from jpw import ppo as ppo_mod
+
+        class _Unpickler(pickle.Unpickler):   # jpw.ppo checkpoints are written while it runs as __main__
+            def find_class(self, module, name):
+                return super().find_class("jpw.ppo" if module == "__main__" else module, name)
+
+        with open(tracker_ckpt, "rb") as f:
+            _ts = _Unpickler(f).load()["ts"]
+        _pol = ppo_mod.Policy(12, goal=False)
+        _mean, _var = jnp.asarray(_ts.mean[:48]), jnp.asarray(_ts.var[:48])
+        _pi = jax.tree_util.tree_map(jnp.asarray, _ts.pi)
+
+        def low_level(state48, hmap):
+            x = jnp.clip((state48 - _mean) / jnp.sqrt(_var + 1e-4), -10.0, 10.0)
+            mean, _ = _pol.apply(_pi, jnp.concatenate([x, jnp.zeros(128)])[None], hmap[None])
+            return jnp.clip(mean[0], -1.0, 1.0)
+
     class TilesJoystick(go1_joystick.Joystick):
+        @property
+        def action_size(self):
+            return 3 if cmd_mode == 2 else super().action_size
+
         def __init__(self):
             sx, sy = (grid.ncol - 1) * tg.RES / 2, (grid.nrow - 1) * tg.RES / 2
             zmax = grid.h_max - grid.h_min
@@ -96,7 +123,9 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
             self._grid, self._field = grid, field
             self._hm_pose_fn = field.heightmap_pose_fn()
             self._goal_reward = GoalReward.from_env(
-                self, field.height, pit_z=FALL_Z, weights={"rate": goal_rate_weight}, tile_size=tg.TILE)
+                self, field.height, pit_z=FALL_Z,
+                weights=({"rate": 0.0, "taulim": 0.0, "power": 0.0} if cmd_mode == 2 else {"rate": goal_rate_weight}),
+                tile_size=tg.TILE)
 
         def sample_command(self, rng, x_k):
             if cmd_mode == 1:   # tracker training: mostly non-zero commands, resampled independently
@@ -150,7 +179,17 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
             a_prev, goal, tile = state.info["last_act"], state.info["goal"], state.info["tile_xy"]
             steps = state.info.get("steps", jnp.zeros(()))
             phys0 = gs.phys_targets(gs.obs_vector(state.obs), gs.aux_from_data(state.data, feet))
-            out = super().step(state, action)
+            joint_action = action
+            if cmd_mode == 2:   # hierarchy: action = velocity command; the frozen tracker produces the joint targets
+                a3 = jnp.clip(action, -1.0, 1.0)
+                cmd = jnp.stack([jnp.where(a3[0] > 0, a3[0], 0.3 * a3[0]), 0.4 * a3[1], a3[2]])
+                state = state.replace(info={**state.info, "command": cmd,
+                                            "steps_until_next_cmd": jnp.asarray(10 ** 6, jnp.int32)})
+                q0 = state.data.qpos
+                hm0 = self._hm_pose_fn(q0[:3], gt.yaw_from_quat(q0[3:7]))
+                joint_action = low_level(state.obs["state"].at[45:48].set(cmd), hm0)
+                action, a_prev = jnp.zeros(12), jnp.zeros(12)   # the reward's action terms are zero-weighted in the hierarchy
+            out = super().step(state, joint_action)
             if cmd_mode == 1:   # command tracking: keep the joystick reward, add the tiles terminations
                 q = out.data.qpos
                 pos = q[:3]

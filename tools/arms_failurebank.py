@@ -18,6 +18,8 @@ BASE = ("env.num_envs=2048 wm.batch=512 ac.batch=1024 wm.pred_horizon=8 env.curr
 BANK = "wm.bank_frac=0.25 wm.bank_per_type=2048"
 PLAN = "ac.plan_samples=16 ac.plan_horizon=3 ac.plan_iters=1 ac.plan_elites=4"
 
+TRACKER = "/marimo/runs/tracker_velcmd_scaledreward_airtime_seed4/ckpt_final.pkl"   # frozen low level (molab sb-09559209)
+
 # name -> (what it tests, extra flags)
 ARMS = {
     "bank0.25_realtd": (
@@ -38,6 +40,9 @@ ARMS = {
     "bank0.25_tgicut": (
         "TGI gradient cut at unsupported touchdowns (needs 3x3 foot terrain patches in the dynamics)",
         f"{BANK} wm.foot_feat=3 ac.cut_eta=0.3"),
+    "hier_bank0.25": (
+        "Puppeteer hierarchy: JEPA agent emits a 3-d velocity command, frozen PPO tracker (tracker_velcmd_scaledreward_airtime_seed4) walks; bank on",
+        f"{BANK} env.cmd_mode=2 env.goal_rate_weight=0.0 env.tracker_ckpt={TRACKER}"),
 }
 
 
