@@ -327,6 +327,8 @@ class Agent:
 
     def _phys_loss(self, wm_params, z_all, z_pred, batch, alive):
         """Exact-state decoder: error of the decoded physical state from the encoded and the predicted latents."""
+        if self.cfg.wm.phys_stopgrad:
+            z_all, z_pred = sg(z_all), sg(z_pred)
         tgt = go1_state.phys_targets(batch["obs"], batch["aux"])                 # [B, K+1, P]
         e_enc = jnp.clip((self.decode_phys(wm_params, z_all) - tgt) / self._nom, -10.0, 10.0)
         e_pred = jnp.clip((self.decode_phys(wm_params, z_pred) - tgt[:, 1:]) / self._nom, -10.0, 10.0)
