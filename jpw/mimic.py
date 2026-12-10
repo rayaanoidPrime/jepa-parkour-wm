@@ -182,7 +182,7 @@ class MimicAgent(Agent):
         z_last = jnp.concatenate([p_l, a_l, ct_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
         return zs, a_s, z_last, rs, cs
 
-    def ac_update(self, ts, obs0, key, hmap0, aux0):
+    def ac_update(self, ts, obs0, key, hmap0, aux0, td_batch=None):  # td_batch (real-data TD) is a JEPA-agent option; unused here
         c = self.cfg.ac
         H, B, A = c.horizon, obs0.shape[0], self.spec.act_dim
         k_roll, k_perm = jax.random.split(key)
