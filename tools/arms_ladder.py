@@ -1,0 +1,47 @@
+"""Mimic -> JEPA ladder arms (flags for jpw.train; run names are descriptive).
+
+agent=mimic (a plain physical-state world model, actor on the exact state) reaches 0.80-0.86; the JEPA agent peaks at
+0.75-0.80 and then collapses. Each rung starts from the JEPA agent configured as close to mimic as the code allows and adds
+ONE JEPA ingredient, to find which one breaks it. All rungs: seed 7, 6k iterations, PODS 0.05, clip 3, curriculum off
+(same as the mimic baseline and the base control).
+
+  L1  state input, decoder-only latent world model   latent dynamics trained by the exact-state decoder + contact heads only
+                                                     (no JEPA loss, no VICReg, no aux heads, no ensemble), actor/critic on the
+                                                     decoded exact state like agent=mimic
+  L2  L1 + JEPA objective                            + EMA-target latent prediction loss + VICReg
+  L3  L2 + model-exploitation controls + aux heads   + ensemble disagreement penalty, latent noise, reward/continue heads
+                                                     (= the full JEPA agent with a state-input policy)
+  L4  L3 with the latent as policy input             (= the base control; only the policy input differs from L3)
+
+  python tools/arms_ladder.py L1      # prints the jpw.train argument string
+"""
+from __future__ import annotations
+
+import sys
+
+COMMON = ("env.num_envs=2048 wm.batch=512 ac.batch=1024 wm.pred_horizon=8 env.curriculum=false train.eval_every=500 "
+          "train.eval_episodes=1024 train.ckpt_every=500 train.ckpt_overwrite=true train.log_every=50 "
+          "train.wandb_mode=disabled train.iters=6000 train.seed=7 "
+          "ac.pods=true ac.pods_eta=0.05 ac.pods_steps=4 ac.cot_clip=3.0")
+STATE = "ac.state_input=true"
+BARE = "wm.jepa_coef=0 wm.var_coef=0 wm.cov_coef=0 wm.reward_coef=0 wm.cont_coef=0 wm.ens=0 ac.unc_coef=0 ac.latent_noise=0"
+JEPA = "wm.jepa_coef=1 wm.var_coef=1 wm.cov_coef=0.04"
+FULL = "wm.reward_coef=1 wm.cont_coef=1 wm.ens=4 ac.unc_coef=1.0 ac.latent_noise=0.02"
+
+ARMS = {
+    "L1": ("jepa_ladder_L1_stateinput_decoderonly_seed7", f"{STATE} {BARE}"),
+    "L2": ("jepa_ladder_L2_stateinput_jepaloss_seed7", f"{STATE} {BARE} {JEPA}"),
+    "L3": ("jepa_ladder_L3_stateinput_fulljepa_seed7", f"{STATE} {JEPA} {FULL}"),
+}
+
+
+def name(arm: str) -> str:
+    return ARMS[arm][0]
+
+
+def args(arm: str) -> str:
+    return f"--preset tiles --run-name {name(arm)} --set {COMMON} {ARMS[arm][1]}"
+
+
+if __name__ == "__main__":
+    print(args(sys.argv[1]))
