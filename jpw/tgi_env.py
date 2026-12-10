@@ -99,13 +99,10 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
                 self, field.height, pit_z=FALL_Z, weights={"rate": goal_rate_weight}, tile_size=tg.TILE)
 
         def sample_command(self, rng, x_k):
-            if cmd_mode == 1:   # tracker training: Playground's command process with tamer ranges (stairs / boxes)
-                saved = self._cmd_a
-                self._cmd_a = jnp.array([1.0, 0.4, 1.0])
-                try:
-                    return super().sample_command(rng, x_k)
-                finally:
-                    self._cmd_a = saved
+            if cmd_mode == 1:   # tracker training: mostly non-zero commands, resampled independently
+                k1, k2 = jax.random.split(rng)
+                y = jax.random.uniform(k1, (3,), minval=jnp.array([-0.3, -0.4, -1.0]), maxval=jnp.array([1.0, 0.4, 1.0]))
+                return y * jax.random.bernoulli(k2, 0.85, (3,))
             return jnp.zeros(3)  # the goal drives the policy
 
         def reset(self, rng):
@@ -167,7 +164,23 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
                 bad = tilt | belly | fell | out_tile
                 out.info["why"] = jnp.stack([tilt, belly, fell, out_tile, out.done > 0]).astype(jnp.float32)
                 out.info["goal_dist"] = jnp.asarray(99.0)
-                return out.replace(reward=jnp.where(finite, out.reward, 0.0),
+                # Own dense tracking reward (Playground's joystick reward is clipped at 0 and gave PPO no signal):
+                # exp-tracked body-frame velocity + yaw rate, minus action rate / tilt, -1 on a fall (not on leaving the tile)
+                cmd = state.info["command"]
+                yaw0, qd = gt.yaw_from_quat(q[3:7]), out.data.qvel
+                vx = qd[0] * jnp.cos(yaw0) + qd[1] * jnp.sin(yaw0)
+                vy = -qd[0] * jnp.sin(yaw0) + qd[1] * jnp.cos(yaw0)
+                lin_err = (vx - cmd[0]) ** 2 + (vy - cmd[1]) ** 2
+                cn = jnp.linalg.norm(cmd[:2]) + 1e-6
+                progress = jnp.clip((vx * cmd[0] + vy * cmd[1]) / cn, -0.5, 1.5) * (cn > 0.05)   # linear bonus: leave standing
+                r = (jnp.exp(-lin_err / 0.25) + 0.5 * jnp.exp(-((qd[5] - cmd[2]) ** 2) / 0.25) + 0.5 * progress
+                     - 0.02 * jnp.sum((action - a_prev) ** 2) - 0.5 * (1.0 + g_z)
+                     - 1.0 * (tilt | belly | fell).astype(jnp.float32))
+                # feet air time (Playground's gait term): reward swing durations > 0.1 s at touchdown while commanded to move
+                first = (state.info["feet_air_time"] > 0.0) & (out.info["last_contact"] | state.info["last_contact"])
+                r = r + 2.0 * jnp.sum((state.info["feet_air_time"] - 0.1) * first) * (cn > 0.05)
+                r = 0.05 * r   # PPO clips the joint policy+value gradient norm: keep returns O(1) so the value loss cannot swamp it
+                return out.replace(reward=jnp.where(finite, r, 0.0),
                                    done=jnp.maximum(out.done, bad.astype(out.done.dtype)))
             phys1 = gs.phys_targets(gs.obs_vector(out.obs), gs.aux_from_data(out.data, feet))
             q = out.data.qpos

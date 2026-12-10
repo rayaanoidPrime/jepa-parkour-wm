@@ -1,0 +1,9 @@
+Puppeteer stage 1: Go1 velocity-command tracker (PPO, env.cmd_mode=1, --no-goal), molab sb-09559209, 1024 envs, 3000 its (74M steps, ~30 min).
+Attempts: (1) Playground joystick reward (clipped at 0): stands still. (2) dense exp tracking reward, return O(1): stands still, value loss ~40.
+(3) + progress bonus, mostly non-zero commands: still stands (vf loss 43 swamped PPO's joint global-norm-1 gradient clip).
+(4) reward x0.05 (vf ~0.05) + feet-air-time term (2.0): WALKS.  run tracker_velcmd_scaledreward_airtime_seed4
+Fixed-command eval (jpw.tracker_eval, 64 envs/type, 250 steps), fall_rate excludes leaving the tile:
+ cmd vx=0.6, level 3: flat/slopes/boxes/rough/stairs 0.53-0.68 m/s, falls 0.00; climb_up 0.34 falls, gap 0.67, stones 0.97 (blind into pits)
+ cmd vx=0.8, level 7: flat/slopes/stairs_down/rough 0.72-0.86 m/s, falls 0.00-0.08; boxes 0.22, stairs_up 0.16, climb_down 0.36, gap 0.86, stones 1.00
+ cmd wz=0.8, level 3: wz 0.72-0.78 on every type, falls 0.00 (stones 0.59 rad/s)
+Reading: usable low-level tracker on the non-pit terrains; pits need the high level to steer.
