@@ -1,0 +1,24 @@
+JEPA first-seed arms (seed 7, 6k iterations, 1024-episode evals every 500 its, +-2-3 pts, training terrain, PODS 0.05, clip 3, curriculum off).
+Machines: molab RTX PRO 6000 (X1, X2 on sb-feb98a7f; control, L1, L2 on sb-db7645e5), AMD job 7715 (L3). Code: e9ed952 (X1, X2, control), 1aebffa (ladder).
+Logs are in the private HF repo rayaanoidpr/jpw-runs; X1 and X2 checkpoints deleted (weak), logs kept.
+
+it:                                              500   1000  1500  2000  2500  3000  3500  4000  4500  5000  5500
+X1  jepa_horizon16matched_seed7                  .000  .005  .042  .069  .181  .004  .000  .104  .005  .022  .036   weak, no learning
+X2  jepa_decoder_stopgrad_seed7                  .005  .046  .007  .026  .177  .101  .105  .307  .397  .000  .000   collapsed to 0 at it 5000
+C   jepa_base_control_6k_seed7 (full JEPA)       .000  .062  .534  .695  .727  .561  .466  .677  .688  .709  .764   (still running when written)
+L1  jepa_ladder_L1_stateinput_decoderonly_seed7  .190  .361  .646  .782  .744  .781  .812  .635  .825  .768  .794   finished
+L2  jepa_ladder_L2_stateinput_jepaloss_seed7     .161  .517  .681  .727  .748  .769  .778  .790  .802  .768  .819   finished
+L3  jepa_ladder_L3_stateinput_fulljepa_seed7     .041  .512  .579  .731  .781  (AMD, still running)
+
+Ladder (tools/arms_ladder.py): actor/critic read the exact-state vector (ac.state_input=true, as agent=mimic does) instead of the latent.
+L1 = latent WM trained by the state decoder + contact heads only (no JEPA loss, no VICReg, no aux heads, no ensemble);
+L2 = L1 + EMA-target JEPA loss + VICReg; L3 = L2 + ensemble penalty, latent noise, reward/continue heads; control = L3 with the latent as policy input.
+No eval was scheduled at it 6000 (ckpt_final is written); last-3 means over it 4500/5000/5500: L1 0.796, L2 0.796, control 0.720.
+
+Baselines re-measured on AMD (256-episode evals, seed 0):
+  mimic_eta0.05_6k_seed0  500:.172 1000:.645 1500:.666 2000:.666 2500:.728 3000:.698 3500:.698 4000:.723 4500:.746 5000:.764 5500:.796  (finished)
+  ppo_curriculumon_4500it_seed0  1250:.449 1500:.602 1750:.652 2000:.730 2250:.770 2500:.832 2750:.820 3000:.812 3250:.824 3500:.840 3750:.852 (running)
+
+Reading: the base control matches the old JEPA runs (0.69 at it 2000), so the code did not regress; X1 and X2 failed because of their own factors.
+State-input policies (L1, L2) reach the mimic/PPO range (0.79-0.83) with no collapse inside 6k its; the latent-input control is lower and noisier.
+Caveats: single seeds; training terrain, not held-out; earlier JEPA collapses began after it 7000, past this window.
