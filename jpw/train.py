@@ -189,7 +189,7 @@ def main(argv=None):
             ep_sum, ep_cnt, window_steps, window_t0 = 0.0, 0.0, 0, time.time()
 
         if t.ckpt_every and it > 0 and it % t.ckpt_every == 0:
-            save_ckpt(it, f"{it:07d}")
+            save_ckpt(it, "latest" if t.ckpt_overwrite else f"{it:07d}")
         if t.eval_every and par is None and it > t.warmup_iters and it % t.eval_every == 0:
             eval_best(it)
 

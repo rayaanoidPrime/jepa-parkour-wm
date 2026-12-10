@@ -154,6 +154,7 @@ class TrainCfg:
     warmup_iters: int = 10         # collect-only iterations before updates start
     log_every: int = 10
     ckpt_every: int = 1000
+    ckpt_overwrite: bool = False  # periodic saves go to one ckpt_latest.pkl (overwritten) instead of ckpt_XXXXXXX.pkl
     # eval_every > 0: every that many iterations play eval_episodes real episodes (uniform over tiles, deterministic
     # EMA actor, no randomisation) and keep the best checkpoint as ckpt_best.pkl. Single device only.
     eval_every: int = 0
