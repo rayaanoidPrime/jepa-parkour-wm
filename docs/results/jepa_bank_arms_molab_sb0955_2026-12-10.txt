@@ -2,7 +2,11 @@ New sandbox sb-09559209 (jax 0.12.1, mujoco 3.3.7, playground 0.0.5). First seed
   it:                       1000   2000   3000   4000   5000
   bank0.25_realtd           0.009  0.362  0.473  0.281  0.039   -> collapsed, stopped at it ~5100
   bank0.25_criticens5       0.557  0.607  0.539  0.123  -      -> collapsed, stopped at it ~4300
-  bank0.25_tdmpc2like       0.151  0.347  0.564  -      -      -> still running (slowest, planner+realtd+critic ens+learned cont)
+  bank0.25_tdmpc2like       0.151  0.347  0.564  0.530  0.094  -> collapsed at it 5000, stopped (planner+realtd+critic ens+learned cont)
 (reference, old sandbox: failurebank0.25 alone 0.469 0.739 0.581 0.730 0.717 0.607 0.376 at it 1000..7000)
 Reading: neither real-data TD (coef 1) nor a 5-critic min ensemble prevents the dip on top of the bank; both fell earlier (it 4000-5000)
 than the bank alone (it 7000). Remaining untested on the bank: tdmpc2like (combined), tgicut (stopped early for GPU room), learnedcont.
+
+Still running when written: bank0.25_learnedcont (it1000 0.362), bank0.25_tgicut (it1000 0.112).
+Pattern: every bank arm so far (bank alone, +realtd, +criticens5, +tdmpc2like) peaks at it 2000-3000 and collapses between it 4000 and 7000;
+none of the combinations moved the collapse later than the bank alone (it 7000). The cause is not just the critic or the replay mix.
