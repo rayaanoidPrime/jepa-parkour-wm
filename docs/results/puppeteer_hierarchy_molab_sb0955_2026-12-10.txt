@@ -1,0 +1,17 @@
+Puppeteer hierarchy on Go1Tiles (molab sb-09559209): JEPA agent (PODS eta 0.05, ens 4, failure bank 0.25) emits a 3-d velocity command
+(vx, vy, wz); frozen PPO tracker (tracker_velcmd_scaledreward_airtime_seed4) walks. env.cmd_mode=2, act_dim=3, goal rate weight 0.
+Evals: 1024 episodes (+-2-3 pts), first-seed rule applied.
+
+hier_bank0.25_seed7: it 1000..9000
+  0.623 0.695 0.692 0.673 0.659 0.687 0.658 0.662 0.587   (peak 0.695 at it 2000; training finished at it 10000, no it-10000 eval scheduled)
+  gate (>= peak-0.08 at it>=7000): 0.658 -> passed, second seed launched.
+hier_bank0.25_seed8: it 1000..5000
+  0.705 0.698 0.710 0.725 0.704   (still running when the sandbox stopped answering at it ~5700)
+
+Per-tile-free diagnostic (jpw.diagnose, 256 episodes), seed 7:
+  it 2000: err@32 2.57, imagined/real survival 0.948/1.000, imag/real reward sum 0.91/0.38 (2.4x)
+  it 9000: err@32 2.51, imagined/real survival 0.961/0.995, imag/real reward sum 1.02/0.17 (6.2x)
+Reading: the flat agent's failure (imagined survival 0.965 vs real 0.921 at its dip) is not present; instead real reward falls (0.38 -> 0.17)
+while imagined reward stays ~1.0 -> late slide is a progress/reward-optimism gap, not a fall-optimism gap. One seed, aggregate only.
+Open: roadmap criterion (peak - mean(it 9k..12k) <= 0.05 on two seeds) not met by seed 7 (0.108 at it 9000); seed 8 pending.
+Caveat: tracker is blind to pits (stones fall 0.97, gap 0.67 at 0.6 m/s), capping the hierarchy on those tiles.
