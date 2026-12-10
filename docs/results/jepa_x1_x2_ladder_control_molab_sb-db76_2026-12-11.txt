@@ -8,7 +8,7 @@ X2  jepa_decoder_stopgrad_seed7                  .005  .046  .007  .026  .177  .
 C   jepa_base_control_6k_seed7 (full JEPA)       .000  .062  .534  .695  .727  .561  .466  .677  .688  .709  .764   (still running when written)
 L1  jepa_ladder_L1_stateinput_decoderonly_seed7  .190  .361  .646  .782  .744  .781  .812  .635  .825  .768  .794   finished
 L2  jepa_ladder_L2_stateinput_jepaloss_seed7     .161  .517  .681  .727  .748  .769  .778  .790  .802  .768  .819   finished
-L3  jepa_ladder_L3_stateinput_fulljepa_seed7     .041  .512  .579  .731  .781  (AMD, still running)
+L3  jepa_ladder_L3_stateinput_fulljepa_seed7     .041  .512  .579  .731  .781  .776  .797  .791  .771              (AMD) KILLED at it ~4600 of 6000: job 7715 ended when the PPO run finished
 
 Ladder (tools/arms_ladder.py): actor/critic read the exact-state vector (ac.state_input=true, as agent=mimic does) instead of the latent.
 L1 = latent WM trained by the state decoder + contact heads only (no JEPA loss, no VICReg, no aux heads, no ensemble);
@@ -17,8 +17,12 @@ No eval was scheduled at it 6000 (ckpt_final is written); last-3 means over it 4
 
 Baselines re-measured on AMD (256-episode evals, seed 0):
   mimic_eta0.05_6k_seed0  500:.172 1000:.645 1500:.666 2000:.666 2500:.728 3000:.698 3500:.698 4000:.723 4500:.746 5000:.764 5500:.796  (finished)
-  ppo_curriculumon_4500it_seed0  1250:.449 1500:.602 1750:.652 2000:.730 2250:.770 2500:.832 2750:.820 3000:.812 3250:.824 3500:.840 3750:.852 (running)
+  ppo_curriculumon_4500it_seed0  1250:.449 1500:.602 1750:.652 2000:.730 2250:.770 2500:.832 2750:.820 3000:.812 3250:.824 3500:.840 3750:.852 4000:.863 4250:.871
+  FINAL (it 4500, 256 eps): success 0.870 return 175.1; stairs_down 1.00 stairs_up 1.00 boxes .99 rough .98 slope_down 1.00 slope_up 1.00 flat 1.00 stones .01 climb_up .82 climb_down 1.00 gap .93
+  NOTE: PPO is 0.870, higher than the 0.818 of the earlier P3 run; the remaining gap to a perfect score is almost all stones (0.01).
 
 Reading: the base control matches the old JEPA runs (0.69 at it 2000), so the code did not regress; X1 and X2 failed because of their own factors.
 State-input policies (L1, L2) reach the mimic/PPO range (0.79-0.83) with no collapse inside 6k its; the latent-input control is lower and noisier.
 Caveats: single seeds; training terrain, not held-out; earlier JEPA collapses began after it 7000, past this window.
+
+L3 note: the AMD allocation (job 7715) ended when the PPO background process finished, which terminated the L3 srun step at it ~4600. Checkpoints (best at it 3500 = 0.797, latest) are in ~/jpw_baselines/runs/jepa_ladder_L3_stateinput_fulljepa_seed7 on the AMD cluster. Evidence from 4500 its is enough for the ladder question: L3 tracks L1/L2 (0.77-0.80).
