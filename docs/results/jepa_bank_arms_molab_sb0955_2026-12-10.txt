@@ -10,3 +10,9 @@ than the bank alone (it 7000). Remaining untested on the bank: tdmpc2like (combi
 Still running when written: bank0.25_learnedcont (it1000 0.362), bank0.25_tgicut (it1000 0.112).
 Pattern: every bank arm so far (bank alone, +realtd, +criticens5, +tdmpc2like) peaks at it 2000-3000 and collapses between it 4000 and 7000;
 none of the combinations moved the collapse later than the bank alone (it 7000). The cause is not just the critic or the replay mix.
+
+bank0.25_learnedcont (fall-weighted continue loss + learned continue head in imagination): 0.362 0.600 0.505 0.700 0.543 0.611 0.500 (it 1000..7000)
+  -> 0.20 below peak at it 7000, fails the second-seed gate; stopped at it ~7100.
+bank0.25_tgicut (foot patches + gradient cut at unsupported touchdowns): 0.112 0.147 0.188 0.113 (it 1000..4000) -> not learning, stopped at it ~4300.
+Part 1 so far: every flat-action bank arm (bank alone, realtd, criticens5, tdmpc2like, learnedcont, tgicut) dips or fails.
+Puppeteer hierarchy (hier_bank0.25_seed7): 0.623 0.695 (it 1000, 2000), still running.
