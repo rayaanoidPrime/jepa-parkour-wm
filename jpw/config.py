@@ -103,6 +103,10 @@ class ACCfg:
     # tile_term: include the env's tile-exit termination/penalty in the imagined reward (the tile centre is recovered
     # from the start position: tiles sit on an 8 m grid). Off = the original imagination, which ignores tile exits.
     tile_term: bool = False
+    # state_input (agent=jepa, 12-d actions): the actor and critic read the exact-state vector [normalised physical state,
+    # previous action, foot contacts] (as agent=mimic does) instead of the latent; in imagination it is the decoded state.
+    # Used to separate 'latent world model' from 'latent as policy input' (mimic -> JEPA ladder).
+    state_input: bool = False
     unc_coef: float = 0.0
     latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)

@@ -19,6 +19,7 @@ from jpw.models import Actor, Critic, CriticEns, WorldModel, sample_tanh, symlog
 from jpw.spec import Spec
 
 sg = jax.lax.stop_gradient
+LAST_ACT_PRIV = slice(81, 93)  # noise-free copy of the last action in the privileged observation
 
 
 @struct.dataclass
@@ -106,6 +107,10 @@ class Agent:
             phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)) + 4 * w.foot_feat**2, ens_size=w.ens,
         )
         self.ext_dim = gt.GOAL_FEAT_DIM + int(np.prod(spec.hmap_shape))
+        self.state_input = cfg.ac.state_input
+        if self.state_input and (spec.act_dim != 12 or cfg.ac.plan_samples > 0):
+            raise ValueError("ac.state_input needs 12-d actions and no planner")
+        self.pol_dim = go1_state.PHYS_DIM + 12 + spec.contact_dim if self.state_input else w.latent_dim  # actor / critic state input
         self.hm_fn = None  # (pos, yaw) -> heightmap, set by the trainer
         self.task = None   # jpw.goal_task.GoalReward, set by `bind`
         self.foot_fn = None  # (feet_xy, feet_z, yaw) -> foot terrain patches, set by `bind` when wm.foot_feat > 0
@@ -135,7 +140,7 @@ class Agent:
         obs = jnp.zeros((1, s.obs_dim))
         act = jnp.zeros((1, s.act_dim))
         hmap = jnp.zeros((1, *s.hmap_shape))
-        z = jnp.zeros((1, self.cfg.wm.latent_dim + self.ext_dim))
+        z = jnp.zeros((1, self.pol_dim + self.ext_dim))
         wm = self.wm.init(k1, obs, act, hmap)
         actor = self.actor.init(k2, z)
         critic = self.critic.init(k3, z)
@@ -195,6 +200,11 @@ class Agent:
         """Goal features (in the observation) + flattened heightmap: the actor / critic extras."""
         return jnp.concatenate([obs[..., go1_state.GOAL], hmap.reshape(*hmap.shape[:-2], -1)], -1)
 
+    def pol_state(self, obs, aux):
+        """Exact-state actor input (ac.state_input): [normalised physical state, previous action, foot contacts]."""
+        p = go1_state.phys_targets(obs[..., :go1_state.OBS_DIM], aux) / self._sd
+        return jnp.concatenate([p, obs[..., LAST_ACT_PRIV], obs[..., go1_state.CONTACT]], -1)
+
     def plan(self, ts: TrainState, obs, hmap, aux, key, deterministic=False, ema=False):
         """TD-MPC2-style MPPI around the actor's prior (see ACCfg.plan_*). Each env's candidate perturbation sequences
         [N, H, A] are scored by the imagined return (`_rollout`: analytic reward - unc penalty, critic bootstrap) and refit
@@ -239,7 +249,8 @@ class Agent:
     def act(self, ts: TrainState, obs, key, hmap, deterministic=False, ema=False, aux=None):
         if self.cfg.ac.plan_samples > 0 and aux is not None and self.task is not None:
             return self.plan(ts, obs, hmap, aux, key, deterministic, ema)
-        z = jnp.concatenate([self.encode(ts.wm, obs, hmap), self.ext_features(obs, hmap)], -1)
+        base = self.pol_state(obs, aux) if self.state_input else self.encode(ts.wm, obs, hmap)
+        z = jnp.concatenate([base, self.ext_features(obs, hmap)], -1)
         mean, std = self.actor.apply(ts.actor_ema if ema else ts.actor, z)
         if deterministic:
             return jnp.tanh(mean)
@@ -379,7 +390,7 @@ class Agent:
         s0 = go1_state.split(go1_state.phys_targets(obs0[..., :go1_state.OBS_DIM], aux0))
         pos0, yaw0 = aux0[..., :3], gt.yaw_from_quat(aux0[..., 3:7])
         gxy, gyaw, tl0 = gt.goal_from_features(pos0, yaw0, obs0[..., go1_state.GOAL])
-        a0 = (obs0[..., go1_state.LAST_ACT] if self.spec.act_dim == 12   # hierarchy (3-d commands): no previous command in obs
+        a0 = (obs0[..., LAST_ACT_PRIV if self.state_input else go1_state.LAST_ACT] if self.spec.act_dim == 12   # hierarchy (3-d commands): no previous command in obs
               else jnp.zeros(obs0.shape[:-1] + (self.spec.act_dim,), obs0.dtype))
         nb = z0.shape[0]
         foot_n = self.cfg.wm.foot_feat
@@ -403,7 +414,10 @@ class Agent:
                 patch = self._foot_patches(pos, yaw, p["feet_rel"], p["feet_z"])      # [nb, 4, n, n]
                 tf = jnp.concatenate([tf, patch.reshape(nb, -1)], -1)
                 hm_n = foot_n // 2
-            zin = jnp.concatenate([z, e], -1)
+            if self.state_input:  # decoded exact state (normalised), previous action, previous contact probabilities
+                zin = jnp.concatenate([self.wm.apply(ts.wm, z, method=WorldModel.decode), a_prev, pc_prev, e], -1)
+            else:
+                zin = jnp.concatenate([z, e], -1)
             mean, std = self.actor.apply(actor_params, zin)
             if a_cfg.imag_std > 0:  # imagination noise decoupled from the actor's (collection) noise
                 std = jnp.full_like(mean, a_cfg.imag_std)
@@ -450,9 +464,11 @@ class Agent:
         carry0 = (z0, a0, pos0, yaw0, s0["gravity"], s0["jpos"], tl0, obs0[..., go1_state.CONTACT])
         if delta is None:
             delta = jnp.zeros((keys.shape[0], nb, self.spec.act_dim))
-        (z_l, _, pos_l, yaw_l, _, _, tl_l, _), (zs, rs, cs, logps, p_cts, uncs, cuts, a_ss) = jax.lax.scan(
+        (z_l, a_l, pos_l, yaw_l, _, _, tl_l, pc_l), (zs, rs, cs, logps, p_cts, uncs, cuts, a_ss) = jax.lax.scan(
             body, carry0, (keys, delta))
-        zin_last = jnp.concatenate([z_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
+        base_l = (jnp.concatenate([self.wm.apply(ts.wm, z_l, method=WorldModel.decode), a_l, pc_l], -1)
+                  if self.state_input else z_l)
+        zin_last = jnp.concatenate([base_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
         out = (zs, zin_last, rs, cs, logps, p_cts, uncs, cuts)
         return out + (a_ss,) if return_actions else out
 
@@ -526,7 +542,7 @@ class Agent:
         time-limit end is a true terminal)."""
         c = self.cfg.ac
         n = tb["obs"].shape[1] - 1
-        z = sg(self.encode(ts.wm, tb["obs"], tb["hmap"]))
+        z = sg(self.pol_state(tb["obs"], tb["aux"]) if self.state_input else self.encode(ts.wm, tb["obs"], tb["hmap"]))
         zin = jnp.concatenate([z, self.ext_features(tb["obs"], tb["hmap"])], -1)           # [B, n+1, D]
         alive = jnp.cumprod(1.0 - tb["done"][:, :n], axis=1)
         alive = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive], 1)                   # alive_k, k = 0..n
