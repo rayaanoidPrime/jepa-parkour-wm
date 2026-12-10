@@ -26,3 +26,12 @@ State-input policies (L1, L2) reach the mimic/PPO range (0.79-0.83) with no coll
 Caveats: single seeds; training terrain, not held-out; earlier JEPA collapses began after it 7000, past this window.
 
 L3 note: the AMD allocation (job 7715) ended when the PPO background process finished, which terminated the L3 srun step at it ~4600. Checkpoints (best at it 3500 = 0.797, latest) are in ~/jpw_baselines/runs/jepa_ladder_L3_stateinput_fulljepa_seed7 on the AMD cluster. Evidence from 4500 its is enough for the ladder question: L3 tracks L1/L2 (0.77-0.80).
+
+HELD-OUT terrain evaluation (jpw.eval, ckpt_final = end of training, 1024 episodes, deterministic EMA actor, env.terrain_seed=1 and 2; training used 0). molab sb-db7645e5.
+                 seed1  seed2   mean | per tile (seed1/seed2): stairs_down stairs_up boxes rough slope_down slope_up flat stones climb_up climb_down gap
+control (latent) .747   .742    .745 |  .89/.85  .48/.44  .84/.85  .66/.73  1.00/1.00  .90/.88  1.00/1.00  .10/.05  .37/.38  .99/.98  .90/.91
+L1               .805   .818    .811 |  .93/.97  .64/.66  .86/.87  .81/.84  1.00/1.00  1.00/1.00 1.00/1.00  .03/.02  .60/.61  .94/.95  .96/1.00
+L2               .824   .820    .822 |  .95/.92  .69/.74  .87/.89  .88/.85  1.00/1.00  .98/1.00  1.00/1.00  .02/.01  .65/.66  1.00/.95  .95/.91
+Reading: held-out numbers match the training-terrain evals (no overfit to the training terrain); L2 0.822 and L1 0.811 beat the latent-input control by 7-8 points.
+Weak tiles for the state-input arms: stones ~0.02, climb_up ~0.65, stairs_up ~0.70. PPO (train terrain, 256 eps): stones .01, climb_up .82, stairs_up 1.00 -> the state-input
+JEPA arms trail PPO mainly on stairs_up and climb_up, not on stones (both fail stones). PPO/mimic were NOT evaluated on held-out terrain (their checkpoints are on AMD; jpw.eval does not read the PPO checkpoint format).
