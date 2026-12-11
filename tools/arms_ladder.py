@@ -46,6 +46,13 @@ ARMS = {
     #  2 fall-aware imagination: learned continue (fall class x10) + risk head P(fall in rest of window) with an imagined-reward penalty
     #  3 foot patches 5x5 + imagined penalty for feet in contact on/next to step edges
     #  4 curriculum + failure bank (25% of each world-model batch from a persistent per-terrain reservoir of fall windows)
+    # round 2: one factor each on the control (S failed and mixed four changes, so its parts are isolated here)
+    "D1": ("jepa_control_decodedinput_seed7", f"{FULL} ac.decoded_input=true"),   # policy reads latent + the model's decoded physical state + prev action + contacts
+    "R1": ("jepa_control_riskhead_learnedcont_seed7",                             # fall-aware imagination: learned continue (fall x10) + risk head + imagined-reward penalty
+           f"{FULL} ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),
+    "B1": ("jepa_control_failurebank25_seed7", f"{FULL} wm.bank_frac=0.25 wm.bank_per_type=2048"),  # persistent per-terrain reservoir of fall windows, 25% of each WM batch
+    "N1": ("jepa_control_imagnoise02_seed7", f"{FULL} ac.imag_std=0.2"),           # TGI: action noise 0.2 in imagination only
+    "LR1": ("jepa_control_lrdecay_seed7", f"{FULL} train.lr_decay_iters=6000"),    # cosine learning-rate decay to 0.1x over the run
     "S": ("jepa_control_allfixes_seed7",
           f"{FULL} ac.decoded_input=true ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 "
           "ac.risk_penalty=0.5 wm.foot_feat=5 wm.foot_res=0.05 ac.edge_penalty=0.05 env.curriculum=true "
