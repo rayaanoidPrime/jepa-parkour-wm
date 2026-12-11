@@ -105,12 +105,21 @@ class Agent:
         self.wm = WorldModel(
             w.latent_dim, w.hidden, w.depth, cnn_channels=w.cnn_channels, contact_dim=spec.contact_dim,
             phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)) + 4 * w.foot_feat**2, ens_size=w.ens,
+            risk=w.risk_loss_coef > 0,
         )
         self.ext_dim = gt.GOAL_FEAT_DIM + int(np.prod(spec.hmap_shape))
         self.state_input = cfg.ac.state_input
         if self.state_input and (spec.act_dim != 12 or cfg.ac.plan_samples > 0):
             raise ValueError("ac.state_input needs 12-d actions and no planner")
-        self.pol_dim = go1_state.PHYS_DIM + 12 + spec.contact_dim if self.state_input else w.latent_dim  # actor / critic state input
+        self.decoded_input = cfg.ac.decoded_input
+        if self.decoded_input and (self.state_input or spec.act_dim != 12 or cfg.ac.plan_samples > 0):
+            raise ValueError("ac.decoded_input needs 12-d actions, no planner and not ac.state_input")
+        if a.risk_penalty > 0 and w.risk_loss_coef <= 0:
+            raise ValueError("ac.risk_penalty needs wm.risk_loss_coef > 0 (the risk head)")
+        if a.edge_penalty > 0 and w.foot_feat < 3:
+            raise ValueError("ac.edge_penalty needs wm.foot_feat >= 3 (it reads the 3 x 3 patch under each foot)")
+        phys_in = go1_state.PHYS_DIM + 12 + spec.contact_dim  # decoded state, previous action, contacts
+        self.pol_dim = phys_in if self.state_input else (w.latent_dim + phys_in if self.decoded_input else w.latent_dim)  # actor / critic state input
         self.hm_fn = None  # (pos, yaw) -> heightmap, set by the trainer
         self.task = None   # jpw.goal_task.GoalReward, set by `bind`
         self.foot_fn = None  # (feet_xy, feet_z, yaw) -> foot terrain patches, set by `bind` when wm.foot_feat > 0
@@ -246,10 +255,24 @@ class Agent:
             d0 = d0 + std[:, 0] * jax.random.normal(k_fin, d0.shape)
         return jnp.clip(prior + d0, -1.0, 1.0)
 
+    def pol_input(self, wm_params, z, a_prev, pc):
+        """Actor / critic state input from a latent z (state_input: decoded state only; decoded_input: latent + decoded state;
+        both with the previous action and foot contacts). Plain latent otherwise."""
+        if not (self.state_input or self.decoded_input):
+            return z
+        phys = self.wm.apply(wm_params, z, method=WorldModel.decode)
+        parts = [phys, a_prev, pc]
+        return jnp.concatenate(([z] if self.decoded_input else []) + parts, -1)
+
     def act(self, ts: TrainState, obs, key, hmap, deterministic=False, ema=False, aux=None):
         if self.cfg.ac.plan_samples > 0 and aux is not None and self.task is not None:
             return self.plan(ts, obs, hmap, aux, key, deterministic, ema)
-        base = self.pol_state(obs, aux) if self.state_input else self.encode(ts.wm, obs, hmap)
+        if self.state_input:
+            base = self.pol_state(obs, aux)
+        else:
+            base = self.encode(ts.wm, obs, hmap)
+            if self.decoded_input:
+                base = self.pol_input(ts.wm, base, obs[..., LAST_ACT_PRIV], obs[..., go1_state.CONTACT])
         z = jnp.concatenate([base, self.ext_features(obs, hmap)], -1)
         mean, std = self.actor.apply(ts.actor_ema if ema else ts.actor, z)
         if deterministic:
@@ -274,11 +297,12 @@ class Agent:
             r = self.wm.apply(wm_params, z, a, method=WorldModel.reward_symlog)
             cl = self.wm.apply(wm_params, z, a, method=WorldModel.cont_logit)
             ct = self.wm.apply(wm_params, z, a, method=WorldModel.contact_logit)
-            return z_next, (z_next, r, cl, ct)
+            rk = self.wm.apply(wm_params, z, a, method=WorldModel.risk_logit) if self.wm.risk else jnp.zeros(())
+            return z_next, (z_next, r, cl, ct, rk)
 
         acts = jnp.swapaxes(act[:, :k], 0, 1)
         tfs = jnp.swapaxes(self._tf_seq(batch, k), 0, 1)
-        _, (z_pred, r_pred, c_logit, ct_logit) = jax.lax.scan(body, z0, (acts, tfs))
+        _, (z_pred, r_pred, c_logit, ct_logit, rk_logit) = jax.lax.scan(body, z0, (acts, tfs))
         z_pred = jnp.swapaxes(z_pred, 0, 1)                                     # [B, K, D]
         r_pred, c_logit = r_pred.T, c_logit.T                                   # [B, K]
         ct_logit = jnp.swapaxes(ct_logit, 0, 1)                                 # [B, K, C]
@@ -301,10 +325,17 @@ class Agent:
         cont_w = 1.0 + c.cont_fall_weight * (1.0 - cont_target)
         cont_l = mean(cont_w * optax.sigmoid_binary_cross_entropy(c_logit, cont_target), head_mask)
         contact_l, contact_m = self._contact_loss(ct_logit, batch["contact"][:, :k], head_mask)
+        risk_l, risk_m = 0.0, {}
+        if self.wm.risk:  # P(a fall in the rest of the window | z, a): the label is 1 from step j on if a fall ends the window at or after j
+            rk_t = jax.lax.cummax(done[:, :k] * (1.0 - trunc[:, :k]), axis=1, reverse=True)
+            rk_w = 1.0 + c.risk_pos_weight * rk_t
+            rk_p = rk_logit.T
+            risk_l = mean(rk_w * optax.sigmoid_binary_cross_entropy(rk_p, rk_t), head_mask)
+            risk_m = {"wm/risk": risk_l, "wm/risk_pos": mean(rk_t, head_mask), "wm/risk_pred": mean(jax.nn.sigmoid(rk_p), head_mask)}
         phys_l, phys_m = self._phys_loss(wm_params, z_all, z_pred, batch, alive_w)
 
         loss = (c.jepa_coef * jepa + c.var_coef * var_l + c.cov_coef * cov_l + c.reward_coef * rew_l + c.cont_coef * cont_l
-                + c.contact_coef * contact_l + c.phys_coef * phys_l)
+                + c.contact_coef * contact_l + c.phys_coef * phys_l + c.risk_loss_coef * risk_l)
         ens_m = {}
         if c.ens > 0:
             ens_l, ens_m = self._ens_loss(wm_params, z0, z_pred, target, batch, alive, key)
@@ -316,7 +347,7 @@ class Agent:
             "wm/reward": rew_l, "wm/cont": cont_l,
             "wm/pred_err_k1": per_step[0], "wm/pred_err_kK": per_step[-1],
             "wm/latent_std": jnp.mean(jnp.std(z0, axis=0)),
-            **contact_m, **phys_m, **ens_m,
+            **contact_m, **phys_m, **ens_m, **risk_m,
         }
         return loss, metrics
 
@@ -390,7 +421,7 @@ class Agent:
         s0 = go1_state.split(go1_state.phys_targets(obs0[..., :go1_state.OBS_DIM], aux0))
         pos0, yaw0 = aux0[..., :3], gt.yaw_from_quat(aux0[..., 3:7])
         gxy, gyaw, tl0 = gt.goal_from_features(pos0, yaw0, obs0[..., go1_state.GOAL])
-        a0 = (obs0[..., LAST_ACT_PRIV if self.state_input else go1_state.LAST_ACT] if self.spec.act_dim == 12   # hierarchy (3-d commands): no previous command in obs
+        a0 = (obs0[..., LAST_ACT_PRIV if (self.state_input or self.decoded_input) else go1_state.LAST_ACT] if self.spec.act_dim == 12   # hierarchy (3-d commands): no previous command in obs
               else jnp.zeros(obs0.shape[:-1] + (self.spec.act_dim,), obs0.dtype))
         nb = z0.shape[0]
         foot_n = self.cfg.wm.foot_feat
@@ -414,10 +445,11 @@ class Agent:
                 patch = self._foot_patches(pos, yaw, p["feet_rel"], p["feet_z"])      # [nb, 4, n, n]
                 tf = jnp.concatenate([tf, patch.reshape(nb, -1)], -1)
                 hm_n = foot_n // 2
-            if self.state_input:  # decoded exact state (normalised), previous action, previous contact probabilities
-                zin = jnp.concatenate([self.wm.apply(ts.wm, z, method=WorldModel.decode), a_prev, pc_prev, e], -1)
-            else:
-                zin = jnp.concatenate([z, e], -1)
+                if a_cfg.cut_eta > 0 or a_cfg.edge_penalty > 0:  # share of the 3 x 3 patch under each foot that is not level with its centre
+                    core = patch[..., hm_n - 1:hm_n + 2, hm_n - 1:hm_n + 2]
+                    uns = jnp.mean(jnp.abs(core - patch[..., hm_n, hm_n, None, None]) > a_cfg.cut_eps, (-1, -2))  # [nb, 4]
+            # state_input: decoded state, previous action, previous contact probabilities; decoded_input: the latent too
+            zin = jnp.concatenate([self.pol_input(ts.wm, z, a_prev, pc_prev), e], -1)
             mean, std = self.actor.apply(actor_params, zin)
             if a_cfg.imag_std > 0:  # imagination noise decoupled from the actor's (collection) noise
                 std = jnp.full_like(mean, a_cfg.imag_std)
@@ -451,11 +483,13 @@ class Agent:
             r, d_, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, ra, rap, c_prob,
                                 tile_xy=tile_xy)
             r = r - a_cfg.unc_coef * unc
+            if a_cfg.risk_penalty > 0:  # learned P(fall soon): the actor is pushed away from states the model expects to end in a fall
+                r = r - a_cfg.risk_penalty * jax.nn.sigmoid(self.wm.apply(ts.wm, z, a, method=WorldModel.risk_logit))
+            if a_cfg.edge_penalty > 0:  # feet in contact on (or next to) a step edge
+                r = r - a_cfg.edge_penalty * jnp.sum(c_prob * uns, -1)
             nxt_carry = (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1, sg(c_prob))
             cut = jnp.zeros(nb)
             if a_cfg.cut_eta > 0:  # TGI's cut: no gradient past a touchdown on poorly supported footing
-                core = patch[..., hm_n - 1:hm_n + 2, hm_n - 1:hm_n + 2]
-                uns = jnp.mean(jnp.abs(core - patch[..., hm_n, hm_n, None, None]) > a_cfg.cut_eps, (-1, -2))  # [nb, 4]
                 cut = sg(jnp.any((c_prob > 0.5) & (pc_prev < 0.5) & (uns > a_cfg.cut_eta), -1)).astype(jnp.float32)
                 nxt_carry = jax.tree_util.tree_map(
                     lambda x: jnp.where(cut.reshape((nb,) + (1,) * (x.ndim - 1)) > 0, sg(x), x), nxt_carry)
@@ -466,8 +500,7 @@ class Agent:
             delta = jnp.zeros((keys.shape[0], nb, self.spec.act_dim))
         (z_l, a_l, pos_l, yaw_l, _, _, tl_l, pc_l), (zs, rs, cs, logps, p_cts, uncs, cuts, a_ss) = jax.lax.scan(
             body, carry0, (keys, delta))
-        base_l = (jnp.concatenate([self.wm.apply(ts.wm, z_l, method=WorldModel.decode), a_l, pc_l], -1)
-                  if self.state_input else z_l)
+        base_l = self.pol_input(ts.wm, z_l, a_l, pc_l)
         zin_last = jnp.concatenate([base_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
         out = (zs, zin_last, rs, cs, logps, p_cts, uncs, cuts)
         return out + (a_ss,) if return_actions else out
@@ -542,7 +575,13 @@ class Agent:
         time-limit end is a true terminal)."""
         c = self.cfg.ac
         n = tb["obs"].shape[1] - 1
-        z = sg(self.pol_state(tb["obs"], tb["aux"]) if self.state_input else self.encode(ts.wm, tb["obs"], tb["hmap"]))
+        if self.state_input:
+            z = self.pol_state(tb["obs"], tb["aux"])
+        else:
+            z = self.encode(ts.wm, tb["obs"], tb["hmap"])
+            if self.decoded_input:
+                z = self.pol_input(ts.wm, z, tb["obs"][..., LAST_ACT_PRIV], tb["obs"][..., go1_state.CONTACT])
+        z = sg(z)
         zin = jnp.concatenate([z, self.ext_features(tb["obs"], tb["hmap"])], -1)           # [B, n+1, D]
         alive = jnp.cumprod(1.0 - tb["done"][:, :n], axis=1)
         alive = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive], 1)                   # alive_k, k = 0..n

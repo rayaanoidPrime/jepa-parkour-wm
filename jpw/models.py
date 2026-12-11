@@ -79,6 +79,7 @@ class WorldModel(nn.Module):
     phys_dim: int
     tf_dim: int
     ens_size: int = 0   # extra one-step latent predictors whose disagreement measures model uncertainty
+    risk: bool = False  # risk head: P(a fall within the next k steps | z, a)
 
     def setup(self):
         self.encoder = ObsEncoder(self.hidden, self.depth, self.latent_dim, self.cnn_channels)
@@ -89,6 +90,8 @@ class WorldModel(nn.Module):
         self.contact_head = MLP(self.hidden, 2, self.contact_dim)
         self.phys_head = MLP(self.hidden, 2, self.phys_dim)
         self.ens = [MLP(self.hidden, self.depth, self.latent_dim) for _ in range(self.ens_size)]
+        if self.risk:
+            self.risk_head = MLP(self.hidden, 2, 1)
 
     def encode(self, obs, hmap):
         return self.encoder(obs, hmap)
@@ -115,6 +118,9 @@ class WorldModel(nn.Module):
     def contact_logit(self, z, a):
         return self.contact_head(jnp.concatenate([z, a], -1))
 
+    def risk_logit(self, z, a):
+        return self.risk_head(jnp.concatenate([z, a], -1))[..., 0]
+
     def decode(self, z):
         """Latent -> physical state, in units of go1_state.SD (multiply by SD for raw units)."""
         return self.phys_head(z)
@@ -123,6 +129,8 @@ class WorldModel(nn.Module):
         z = self.encode(obs, hmap)
         self.decode(z)
         self.contact_logit(z, a)
+        if self.risk:
+            self.risk_logit(z, a)
         tf = jnp.zeros(z.shape[:-1] + (self.tf_dim,))
         if self.ens_size:
             self.ens_step(z, a, tf)

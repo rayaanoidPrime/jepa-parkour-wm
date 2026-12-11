@@ -41,6 +41,15 @@ ARMS = {
     # both aim at the weak tiles (stairs_up, climb_up, rough, boxes)
     "T1": ("jepa_control_curriculum_on_seed7", f"{FULL} env.curriculum=true"),           # success-guided tile sampling (PPO needed it)
     "T2": ("jepa_control_footpatch5_seed7", f"{FULL} wm.foot_feat=5 wm.foot_res=0.05"),  # 5x5 terrain patch around each decoded foot in the dynamics
+    # all four fixes from the control's per-tile diagnosis stacked on the control (attribution is lost; T1 and T2 are the isolated tests):
+    #  1 decoded_input: policy reads [latent, decoded physical state, prev action, contacts]
+    #  2 fall-aware imagination: learned continue (fall class x10) + risk head P(fall in rest of window) with an imagined-reward penalty
+    #  3 foot patches 5x5 + imagined penalty for feet in contact on/next to step edges
+    #  4 curriculum + failure bank (25% of each world-model batch from a persistent per-terrain reservoir of fall windows)
+    "S": ("jepa_control_allfixes_seed7",
+          f"{FULL} ac.decoded_input=true ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 "
+          "ac.risk_penalty=0.5 wm.foot_feat=5 wm.foot_res=0.05 ac.edge_penalty=0.05 env.curriculum=true "
+          "wm.bank_frac=0.25 wm.bank_per_type=2048"),
 }
 
 

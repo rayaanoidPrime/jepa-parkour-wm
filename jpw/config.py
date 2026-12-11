@@ -48,6 +48,8 @@ class WMCfg:
     contact_event_weight: float = 4.0  # extra weight on touchdown / liftoff transitions
     phys_coef: float = 1.0         # decoder head from the latent to the exact physical state (jpw.go1_state)
     phys_stopgrad: bool = False    # True: the decoder is trained on detached latents (its loss cannot reshape the encoder / dynamics)
+    risk_loss_coef: float = 0.0    # > 0: add a risk head P(fall within the rest of the window | z, a) with this loss weight
+    risk_pos_weight: float = 3.0   # extra BCE weight on the (rare) fall class of the risk head: w = 1 + this
     jepa_coef: float = 1.0         # weight of the latent-prediction (JEPA) loss; 0 = latent trained only by the state / reward / contact heads (+ VICReg)
     hard_frac: float = 0.0         # fraction of each world-model batch drawn from windows that contain or lead up to a fall
     bank_frac: float = 0.0         # fraction of each world-model batch drawn from the persistent per-terrain failure bank (0 = off)
@@ -107,6 +109,15 @@ class ACCfg:
     # previous action, foot contacts] (as agent=mimic does) instead of the latent; in imagination it is the decoded state.
     # Used to separate 'latent world model' from 'latent as policy input' (mimic -> JEPA ladder).
     state_input: bool = False
+    # decoded_input (agent=jepa, 12-d actions): the actor and critic read [latent, DECODED physical state, previous action,
+    # foot contacts, goal features, heightmap]: an explicit physical readout of the model's own latent (no privileged state at
+    # deployment, no real/imagined input mismatch). Exclusive with state_input.
+    decoded_input: bool = False
+    # risk_penalty > 0 (needs wm.risk_loss_coef > 0): imagined reward -= risk_penalty * P(fall within k | z, a) (gradient flows)
+    risk_penalty: float = 0.0
+    # edge_penalty > 0 (needs wm.foot_feat >= 3): imagination-only shaping, reward -= edge_penalty * sum_feet P(contact) *
+    # (share of the 3x3 patch under the foot deviating from the centre by more than cut_eps): feet placed on or near step edges
+    edge_penalty: float = 0.0
     unc_coef: float = 0.0
     latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)
