@@ -118,6 +118,11 @@ class ACCfg:
     # edge_penalty > 0 (needs wm.foot_feat >= 3): imagination-only shaping, reward -= edge_penalty * sum_feet P(contact) *
     # (share of the 3x3 patch under the foot deviating from the centre by more than cut_eps): feet placed on or near step edges
     edge_penalty: float = 0.0
+    # start_prio > 1: prioritised imagination start states ("Trust What Repeats" idea, adapted): draw start_prio x ac.batch replay
+    # states, score each by -critic value (low value = near failure, where the model is least reliable) and keep ac.batch of them by
+    # Gumbel top-k sampling from softmax(-z-scored value / start_prio_temp). 0 / 1 = uniform replay states (default).
+    start_prio: int = 0
+    start_prio_temp: float = 1.0
     unc_coef: float = 0.0
     latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)

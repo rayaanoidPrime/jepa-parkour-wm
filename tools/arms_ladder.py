@@ -53,6 +53,8 @@ ARMS = {
     "B1": ("jepa_control_failurebank25_seed7", f"{FULL} wm.bank_frac=0.25 wm.bank_per_type=2048"),  # persistent per-terrain reservoir of fall windows, 25% of each WM batch
     "N1": ("jepa_control_imagnoise02_seed7", f"{FULL} ac.imag_std=0.2"),           # TGI: action noise 0.2 in imagination only
     "LR1": ("jepa_control_lrdecay_seed7", f"{FULL} train.lr_decay_iters=6000"),    # cosine learning-rate decay to 0.1x over the run
+    # from the paper search ('Trust What Repeats', arXiv 2611.27648, preprint): imagination starts prioritised toward low-value (near-failure) states
+    "P1": ("jepa_control_priostart_seed7", f"{FULL} ac.start_prio=4 ac.start_prio_temp=1.0"),
     "S": ("jepa_control_allfixes_seed7",
           f"{FULL} ac.decoded_input=true ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 "
           "ac.risk_penalty=0.5 wm.foot_feat=5 wm.foot_res=0.05 ac.edge_penalty=0.05 env.curriculum=true "

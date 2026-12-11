@@ -166,6 +166,16 @@ class Agent:
         v = self.critic.apply(params, z)
         return jnp.min(v, 0) if self.cfg.ac.critic_ens > 1 else v
 
+    def _start_value(self, ts, obs, hmap, aux):
+        """Critic value of real replay states (the policy-input path of `act`), used to prioritise imagination starts."""
+        if self.state_input:
+            base = self.pol_state(obs, aux)
+        else:
+            base = self.encode(ts.wm, obs, hmap)
+            if self.decoded_input:
+                base = self.pol_input(ts.wm, base, obs[..., LAST_ACT_PRIV], obs[..., go1_state.CONTACT])
+        return self.value(ts.critic, jnp.concatenate([base, self.ext_features(obs, hmap)], -1))
+
     def _pmean(self, x):
         return jax.lax.pmean(x, self.axis) if self.axis else x
 
@@ -665,7 +675,15 @@ class Agent:
 
         def ac_body(ts, k):
             k_s, k_i = jax.random.split(k)
-            b = replay.sample(rb, k_s, ac_batch, 1)
+            m = self.cfg.ac.start_prio
+            if m > 1:  # oversample start states, keep the ac_batch with the lowest critic values (soft, Gumbel top-k)
+                cand = replay.sample(rb, k_s, ac_batch * m, 1)
+                v = sg(self._start_value(ts, cand["obs"][:, 0], cand["hmap"][:, 0], cand["aux"][:, 0]))
+                score = -(v - jnp.mean(v)) / (jnp.std(v) + 1e-6) / self.cfg.ac.start_prio_temp
+                idx = jax.lax.top_k(score + jax.random.gumbel(jax.random.fold_in(k_s, 7), v.shape), ac_batch)[1]
+                b = {kk: vv[idx] for kk, vv in cand.items()}
+            else:
+                b = replay.sample(rb, k_s, ac_batch, 1)
             td = None
             if self.cfg.ac.real_td_coef > 0:
                 td = replay.sample(rb, jax.random.fold_in(k_s, 1), ac_batch, self.cfg.ac.real_td_n + 1)
