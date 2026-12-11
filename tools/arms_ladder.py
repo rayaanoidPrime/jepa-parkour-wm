@@ -13,7 +13,7 @@ ONE JEPA ingredient, to find which one breaks it. All rungs: seed 7, 6k iteratio
                                                      (= the full JEPA agent with a state-input policy)
   L4  L3 with the latent as policy input             (= the base control; only the policy input differs from L3)
 
-Terrain-aware arms (on top of L2, one factor each):
+Terrain-aware arms (on the base JEPA agent = the control: latent policy input, full world model; one factor each):
   T1  env.curriculum=true                            success-guided tile sampling
   T2  wm.foot_feat=5                                 5x5 terrain-height patch (5 cm apart) around each decoded foot in the dynamics (TGI's terrain features)
 
@@ -37,9 +37,10 @@ ARMS = {
     "L1": ("jepa_ladder_L1_stateinput_decoderonly_seed7", f"{STATE} {BARE}"),
     "L2": ("jepa_ladder_L2_stateinput_jepaloss_seed7", L2),
     "L3": ("jepa_ladder_L3_stateinput_fulljepa_seed7", f"{STATE} {JEPA} {FULL}"),
-    # terrain-aware arms on top of L2 (one factor each); both aim at the weak tiles (stairs_up, climb_up, rough, boxes)
-    "T1": ("jepa_L2_curriculum_on_seed7", f"{L2} env.curriculum=true"),            # success-guided tile sampling (PPO needed it)
-    "T2": ("jepa_L2_footpatch5_seed7", f"{L2} wm.foot_feat=5 wm.foot_res=0.05"),   # 5x5 terrain patch around each decoded foot in the dynamics
+    # terrain-aware arms on the base JEPA agent (latent policy input, full world model = the "control"; one factor each);
+    # both aim at the weak tiles (stairs_up, climb_up, rough, boxes)
+    "T1": ("jepa_control_curriculum_on_seed7", f"{FULL} env.curriculum=true"),           # success-guided tile sampling (PPO needed it)
+    "T2": ("jepa_control_footpatch5_seed7", f"{FULL} wm.foot_feat=5 wm.foot_res=0.05"),  # 5x5 terrain patch around each decoded foot in the dynamics
 }
 
 
