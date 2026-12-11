@@ -1,0 +1,15 @@
+jpw.diagnose --late on jepa_base_control_6k_seed7 ckpt_final (it 5999; latent policy input, full JEPA world model; training terrain), 2x1024-episode eval + model windows. molab sb-6f0bf62e6a9821ce.
+EVAL    success mean=0.727   TYPES: stairs_down .82 stairs_up .46 boxes .83 rough .71 slope_down 1.00 slope_up .91 flat 1.00 stones .02 climb_up .41 climb_down .97 gap .94
+ENDEDBY tilt=0.114 belly=0.169 fell=0.000 left_tile=0.002 base_done=0.005   (failures are tilt / belly terminations, ~28% of episodes; no stalling)
+LEVELS  L0 .91 L1 .89 L2 .85 L3 .79 L4 .79 L5 .68 L6 .67 L7 .62 L8 .57 L9 .49
+MODEL   err@1 1.33  err@8 1.87  err@32 2.17 (nominal-error units);  err@32 by group: feet_z 3.63 (worst) angvel 2.83 jpos 2.40 gyro 2.38 jvel 2.34 linvel 1.72 gravity 1.40 feet_vel 1.37 force 1.32 feet_rel 1.05
+IMAGINE overall: imagined survival 0.978 vs real 0.960; imagined/real reward 1.17 (mild optimism overall)
+PERTYPE survival imagined/real (windows starting t0 steps into an episode, 32 steps):
+  t0=0..64: every tile 0.93-0.99 / 0.83-1.00 (rough t0=64: .93/.83)  -> real policy does not fall early
+  t0=128:   climb_up .92/.71  boxes .95/.81  rough .99/.84  stairs_down .98/.87  stones .94/.88  stairs_up .99/.99
+  t0=192:   stones .72/.30  stairs_up .76/.61  gap .95/.90  stairs_down .98/.95
+  t0=256:   stairs_up .89/.77
+  err@32 by tile (t0=0): stairs_down 3.2 climb_up 3.1 rough 3.0 slope_down 3.0 stones 2.6 gap 2.6 | flat 2.1 slope_up 2.1 boxes 2.2 stairs_up 2.3; deeper in episode stones 3.3-4.0, stairs_up 3.2-3.4
+GRADTAIL gt32 |dR/dz0| p99.9/median = 190 (gt8: 77): heavy-tailed imagined gradients (the per-sample cotangent clip, ac.cot_clip=3, is on)
+Reading: the model is optimistic about falls on exactly the tiles / late-episode points where real episodes terminate (climb_up .92 vs .71 at t0=128, stones .72 vs .30 at t0=192,
+stairs_up .76 vs .61 at t0=192), and its worst state error is the foot height (feet_z 3.6). Real failures are belly/tilt terminations (body hits the obstacle), 28% of episodes.
