@@ -1,0 +1,40 @@
+Terrain-aware / fix arms on the base JEPA control (latent policy input, full world model), molab sb-6f0bf62e6a9821ce
+Seed 7, 6k iterations, 2048 envs, PODS eta 0.05 clip 3, 1024-episode evals every 500 its, code 60a151f.
+Control reference (jepa_base_control_6k_seed7): training-terrain last eval 0.764; held-out (terrain seeds 1,2) 0.747 / 0.742, mean 0.745.
+Baselines (AMD, training terrain, 256 eps): PPO 0.870, mimic 0.796 (last eval, it 5500).
+
+== Training-terrain eval curves (success by iteration)
+T1 jepa_control_curriculum_on_seed7 (env.curriculum=true)
+  500:0.003 1000:0.312 1500:0.361 2000:0.503 2500:0.597 3000:0.518 3500:0.556 4000:0.312 4500:0.628 5000:0.705 5500:0.699
+T2 jepa_control_footpatch5_seed7 (wm.foot_feat=5 wm.foot_res=0.05)
+  500:0.000 1000:0.017 1500:0.028 2000:0.058 2500:0.149 3000:0.055 3500:0.036 4000:0.050 4500:0.102 5000:0.214 5500:0.237
+S  jepa_control_allfixes_seed7 (decoded-state policy input + learned continue (fall x10) + risk head (coef 1, pos weight 3, penalty 0.5)
+   + foot patches 5x5 + edge penalty 0.05 + curriculum + failure bank 25%)
+  500:0.000 1000:0.000 1500:0.073 2000:0.182 2500:0.222 3000:0.258 3500:0.287 4000:0.232 4500:0.272 5000:0.247 5500:0.219
+No errors in any training log; all three wrote ckpt_final.
+
+== Held-out evaluation (ckpt_final, 1024 episodes, terrain seeds 1 / 2)
+        success        stairs_down stairs_up boxes  rough  slope_dn slope_up flat  stones climb_up climb_dn gap
+T1      .700 / .697    .62/.61     .48/.44   .82/.81 .74/.76 .99/1.00 .98/.99  1.00  .01/.00 .29/.32   .74/.78  .90/.84
+T2      .259 / .245    .00/.00     .00/.00   .23/.22 .29/.27 .15/.11  .05/.05  .90/.91 .00/.00 .11/.10  .47/.47  .61/.53
+S       .092 / .086    .00/.00     .00/.00   .19/.15 .06/.05 .02/.01  .04/.04  .29/.24 .00/.01 .02/.02  .18/.19  .19/.23
+control .747 / .742    .89/.85     .48/.44   .84/.85 .66/.73 -         -        -     .10/.05 .37/.38   -        -     (control per-tile from the earlier held-out table)
+
+== Per-tile diagnosis (jpw.diagnose --late, 1024 episodes, training terrain, ckpt_final it 5999)
+T1: success .671/.686 (mean .678); TYPES stairs_down .54 stairs_up .45 boxes .74 rough .77 slope_down .99 slope_up 1.00 flat 1.00 stones .02 climb_up .35 climb_down .81 gap .88
+    ENDEDBY tilt .114 belly .216 fell 0 left_tile .014; LEVELS L0 .92 -> L9 .38
+    MODEL err@1 1.376 err@8 1.955 err@32 2.335; IMAGINE survival imagined .964 vs real .903, imag/real reward 1.19
+    PERTYPE survival imagined/real: optimism is largest where real episodes end: t0=64 stairs_down .98/.68, stairs_up .82/.49, stones .61/.28, climb_up .73/.51; t0=32 stones .91/.56, boxes .96/.77, rough .92/.77
+S:  (diagnose crashed after the first lines: "model_diag supports foot_feat == 0 only"; EVAL/TYPES/ENDEDBY/LEVELS lines exist)
+    ENDEDBY tilt .556 belly .077 (tilt terminations dominate), LEVELS L0 .26 -> L9 .04 (fails even on the easiest level)
+T2: same crash. ENDEDBY tilt .340 belly .172, LEVELS L0 .63 -> L9 .08
+S and T2 per-tile model diagnostics are missing because jpw/diagnose.py model_diag only supports foot_feat == 0.
+
+== Reading (single seeds)
+- Only curriculum (T1) helps in the middle of training (0.31 at it 1000 vs 0.06 for the control) but it ends below the control: held-out .698 vs .745.
+- Foot patches alone (T2) are much worse than the control at 6k (.25) and still rising at the end (.237 at 5500, .214 at 5000); flat is the only tile above 0.9.
+- The stack (S) is the worst: .09 held-out (flat only .29); tilt terminations are 56% of episodes. Combining the fixes did not add up. The cause is not isolated:
+  candidates are the risk penalty (0.5), the edge penalty (0.05), the decoded-state input, or the foot patches (T2 is also weak). S's risk head itself was calibrated
+  (predicted fall prob .015 vs observed rate .010 in its last training log line).
+- No arm reaches the 0.74 "does well" threshold on held-out terrain; no second seeds. None beats the control (.745), PPO (.870) or mimic (.796).
+- Hypothesis for T2/S (untested): the foot-patch input changes the dynamics' input dimension and the policy sees a harder-to-learn model for the first thousands of iterations; it may need more than 6k iterations.
