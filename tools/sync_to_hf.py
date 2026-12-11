@@ -29,15 +29,21 @@ def main():
     api.create_repo(a.repo, repo_type="model", private=True, exist_ok=True)
     name, sent = os.path.basename(os.path.normpath(a.run_dir)), {}
     while True:
-        ck = sorted(glob.glob(os.path.join(a.run_dir, "ckpt_0*.pkl")))[len(glob.glob(os.path.join(a.run_dir, "ckpt_0*.pkl")))-a.keep if a.keep else 0:][:a.keep]
-        ck += [p for p in (os.path.join(a.run_dir, f"ckpt_{t}.pkl") for t in ("latest", "best", "final")) if os.path.exists(p)]
-        for p in ck + ([a.log] if a.log and os.path.exists(a.log) else []):
-            sig = (os.path.getmtime(p), os.path.getsize(p))
-            if sent.get(p) != sig:
-                api.upload_file(path_or_fileobj=p, path_in_repo=f"{name}/{os.path.basename(p)}", repo_id=a.repo, repo_type="model")
-                sent[p] = sig
-                print("uploaded", p, flush=True)
-        api.super_squash_history(a.repo, repo_type="model")  # overwritten LFS versions otherwise pile up in git history and count as storage
+        try:
+            ck = sorted(glob.glob(os.path.join(a.run_dir, "ckpt_0*.pkl")))[len(glob.glob(os.path.join(a.run_dir, "ckpt_0*.pkl")))-a.keep if a.keep else 0:][:a.keep]
+            ck += [p for p in (os.path.join(a.run_dir, f"ckpt_{t}.pkl") for t in ("latest", "best", "final")) if os.path.exists(p)]
+            for p in ck + ([a.log] if a.log and os.path.exists(a.log) else []):
+                sig = (os.path.getmtime(p), os.path.getsize(p))
+                if sent.get(p) != sig:
+                    api.upload_file(path_or_fileobj=p, path_in_repo=f"{name}/{os.path.basename(p)}", repo_id=a.repo, repo_type="model")
+                    sent[p] = sig
+                    print("uploaded", p, flush=True)
+            api.super_squash_history(a.repo, repo_type="model")  # overwritten LFS versions otherwise pile up in git history and count as storage
+        except Exception as e:  # concurrent runs syncing into one repo hit HTTP 500 / commit conflicts: retry next cycle, never die
+            print("sync error (will retry):", repr(e)[:200], flush=True)
+            if a.once:
+                time.sleep(20)
+                continue
         if a.once:
             break
         time.sleep(a.every)
