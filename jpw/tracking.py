@@ -46,7 +46,7 @@ class Tracker:
                 "wm/contact_acc", "wm/contact_event_acc", "wm/phys", "wm/phys_linvel",
                 "wm/phys_gravity", "wm/phys_jvel", "ac/imag_return", "ac/imag_reward", "ac/imag_unc", "wm/ens_unc",
                 "ac/actor_grad_norm", "ac/entropy", "ac/critic_loss", "ac/ret_scale", "env/done_rate",
-                "wm/pred_err_k1", "wm/pred_err_kK", "wm/risk", "wm/risk_pos", "wm/risk_pred", "cur/mean_level", "perf/env_sps")
+                "wm/pred_err_k1", "wm/pred_err_kK", "wm/risk", "wm/risk_pos", "wm/risk_pred", "ac/start_tab_max", "ac/start_tab_min", "ac/start_w_max", "ac/cap_frac", "ac/rollout_gn_max_over_med", "cur/mean_level", "perf/env_sps")
         brief = "  ".join(f"{k.split('/')[-1]}={metrics[k]:.4g}" for k in keys if k in metrics)
         print(f"[step {step}] {brief}", flush=True)
         if self.run is not None:
