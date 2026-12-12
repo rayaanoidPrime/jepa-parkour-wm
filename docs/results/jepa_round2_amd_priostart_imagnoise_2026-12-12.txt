@@ -1,0 +1,19 @@
+Round-2 single-factor arms on the base JEPA control, AMD cluster job 7808 (one GPU each), code 53918f8 (ac.start_prio) -- control = latent policy input, full world model.
+Seed 7, 6k iterations, 2048 envs, 1024-episode evals every 500 its. Held-out/diagnosis from AMD job 7810 (jpw.eval terrain seeds 1,2; jpw.diagnose --late).
+Control reference: training last eval 0.764, held-out 0.747/0.742 (mean 0.745).
+
+P1 jepa_control_priostart_seed7 (ac.start_prio=4 ac.start_prio_temp=1.0: imagination start states drawn 4x oversampled, kept by Gumbel top-k on -z-scored critic value)
+  500:0.251 1000:0.421 1500:0.283 2000:0.569 2500:0.639 3000:0.705 3500:0.546 4000:0.692 4500:0.638 5000:0.636 5500:0.588
+  held-out (ckpt_final): .701 / .690 (mean .696)
+    stairs_down .70/.69  stairs_up .44/.33  boxes .82/.82  rough .64/.63  slope_dn 1.00/1.00  slope_up .99/.99  flat .99/1.00  stones .05/.06  climb_up .32/.39  climb_dn .83/.77  gap .82/.79
+  diagnosis (training terrain): success .681/.646 (mean .664); ENDEDBY tilt .190 belly .171; LEVELS L0 .91 -> L9 .37; MODEL err@1 1.461 err@8 1.834 err@32 2.278;
+    IMAGINE survival imagined .966 vs real .941, imag/real reward 1.44; TYPES stairs_down .71 stairs_up .31 boxes .78 rough .64 stones .01 climb_up .33 climb_dn .82 gap .80
+N1 jepa_control_imagnoise02_seed7 (ac.imag_std=0.2: action noise in imagination only)
+  500:0.000 1000:0.356 1500:0.340 2000:0.342 2500:0.482 3000:0.591 3500:0.311 4000:0.140 4500:0.104 5000:0.051 5500:0.067
+  held-out (ckpt_final): .052 / .049; episodes last ~67 steps (control ~309); only climb_down (.31/.33) and slope_down (.14/.15) above 0.1
+  diagnosis: success .053/.049; ENDEDBY tilt .860 belly .190; LEVELS ~0 on every level; MODEL err@32 2.589;
+    IMAGINE survival imagined .886 vs REAL .486 (the model is wildly optimistic about the collapsed policy)
+
+Reading (single seeds): neither beats the control. P1 peaked at .705 (it 3000) and ends .59-.70; its weak tiles match the control's (stairs_up .33-.44, climb_up .32-.39, stones .05).
+N1 collapsed after it 3000 (0.591 -> 0.067): imagination noise 0.2 did not stop, and may have accelerated, the late collapse; the imagined survival (.886) vs real (.486) shows the
+model's optimism on the collapsed policy. Both checkpoints deleted (weak arms; logs kept). No second seeds.
