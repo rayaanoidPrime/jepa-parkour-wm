@@ -1,0 +1,22 @@
+P2 = jepa_control_startdraw_rolloutcap_seed7: the control JEPA agent (latent policy input, full world model, curriculum off) plus the
+faithful "Trust What Repeats" (arXiv 2611.27648, preprint) pieces: ac.start_draw=8 (8x candidate starts ranked into 32 critic-value
+quantiles, running gradient-norm table, draw rate limited to [1/30, 30] of the median entry, rollouts weighted 1/q in the actor gradient
+and critic loss) and ac.rollout_cap=10 (per-rollout gradient cap at 10x the batch median) with ac.cot_clip=0.
+Code: commits fd9669a, 517f174. Seed 7, 6k iterations, 1024-episode evals every 500, molab sandbox sb-1de7dba41e0eebc2. Single seed.
+Differences from the paper: Gumbel top-k draw (inclusion probabilities only approximate the 1/q weights); model-ranked resets NOT built.
+
+Training-terrain eval curve (success by iteration):
+500: 0.109  1000: 0.218  1500: 0.451  2000: 0.438  2500: 0.324  3000: 0.454  3500: 0.479  4000: 0.442  4500: 0.565  5000: 0.517  5500: 0.600
+Last-3 mean 0.561. Control reference: 0.764 last eval, held-out 0.745.
+
+Held-out (terrain seeds 1 / 2, 1024 episodes, ckpt_final): 0.413 / 0.411 (mean 0.412)
+  per tile seed 1: stairs_down .31 stairs_up .05 boxes .31 rough .22 slope_down .89 slope_up .84 flat .87 stones .01 climb_up .11 climb_down .48 gap .29
+  per tile seed 2: stairs_down .22 stairs_up .04 boxes .35 rough .19 slope_down .95 slope_up .85 flat .94 stones .00 climb_up .13 climb_down .49 gap .17
+
+jpw.diagnose --late (training terrain, it 5999): success 0.372 [0.358, 0.385]; ENDEDBY tilt .404 belly .271 left_tile .005 base_done .016.
+  imagined vs real survival over a 32-step window: 0.954 / 0.903 overall; late in the episode stairs_up 0.71/0.34 (t0=192), stairs_down 0.95/0.76,
+  boxes 0.88/0.59; rough 0.91/0.68 (t0=32). Imagined/real reward 2.84x (control 1.17x).
+
+Verdict: WORSE than the control (held-out 0.412 vs 0.745). The paper's cap + start draw did not help this task; the model is more optimistic
+(reward 2.84x vs 1.17x) and tilt/belly terminations are 67% of episodes. No second seed. Not separated: cap vs draw (applied together, as in the paper).
+Checkpoints deleted (sandbox + HF repo), log kept.
