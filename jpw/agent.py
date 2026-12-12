@@ -34,6 +34,7 @@ class TrainState:
     actor_opt: Any
     critic_opt: Any
     ret_scale: jax.Array
+    start_tab: jax.Array  # [start_q] running mean gradient norm per critic-value quantile of the start state (start_draw)
 
 
 def _vicreg(z: jax.Array) -> tuple[jax.Array, jax.Array]:
@@ -159,6 +160,7 @@ class Agent:
             critic_target=copy(critic),
             wm_opt=self.wm_tx.init(wm), actor_opt=self.actor_tx.init(actor),
             critic_opt=self.critic_tx.init(critic), ret_scale=jnp.ones(()),
+            start_tab=jnp.ones((self.cfg.ac.start_q,)),
         )
 
     def value(self, params, z):
@@ -515,7 +517,7 @@ class Agent:
         out = (zs, zin_last, rs, cs, logps, p_cts, uncs, cuts)
         return out + (a_ss,) if return_actions else out
 
-    def _ac_update_pods(self, ts: TrainState, obs0, key, hmap0, aux0, td_batch=None) -> tuple[TrainState, dict]:
+    def _ac_update_pods(self, ts: TrainState, obs0, key, hmap0, aux0, td_batch=None, sw=None, sq=None) -> tuple[TrainState, dict]:
         """NablaMimic-style bounded actor update: g = d(-return)/d(delta) with delta a zero perturbation of the sampled
         actions (per-sample clipped when ac.cot_clip > 0); the actor regresses tanh(mean) onto a_s - pods_eta * g / rms(g)
         in `pods_steps` minibatch steps (same optimiser, lr and EMA as the ordinary update)."""
@@ -542,6 +544,18 @@ class Agent:
         (a_loss, aux), g = jax.value_and_grad(objective, has_aux=True)(jnp.zeros((H, B, A)))
         g = self._pmean(g)
         aux["spread"] = self._pmean(aux["spread"])
+        cap_m = {}
+        sw_ = jnp.ones((B,)) if sw is None else sw
+        if sw is not None or c.rollout_cap > 0:
+            gb = jnp.sqrt(jnp.sum(g * g, (0, 2)) + 1e-30)                       # each rollout's raw gradient norm [B]
+            gw = gb * sw_                                                       # after the 1/q weight, before the cap
+            wcap = jnp.ones((B,))
+            if c.rollout_cap > 0:
+                med = jnp.median(gw)
+                wcap = jnp.minimum(1.0, c.rollout_cap * med / gw)
+                cap_m["ac/cap_frac"] = jnp.mean((wcap < 1.0).astype(jnp.float32))
+            g = g * (sw_ * wcap)[None, :, None]
+            cap_m["ac/rollout_gn_max_over_med"] = jnp.max(gb) / (jnp.median(gb) + 1e-30)
         g_rms = jnp.sqrt(jnp.mean(g * g) + 1e-30)
         tgt = jnp.clip(aux["a_s"] - c.pods_eta * g / g_rms, -1.0, 1.0)
         zs_f, tgt_f, w_f = aux["zs"].reshape(H * B, -1), tgt.reshape(H * B, A), aux["weight"].reshape(H * B)
@@ -561,7 +575,7 @@ class Agent:
         (actor, actor_opt), reg_l = jax.lax.scan(reg, (ts.actor, ts.actor_opt), idx)
 
         def critic_loss(cp):
-            loss = jnp.mean(aux["weight"] * (self.critic.apply(cp, aux["zs"]) - aux["rets"]) ** 2)
+            loss = jnp.mean(aux["weight"] * sw_[None, :] * (self.critic.apply(cp, aux["zs"]) - aux["rets"]) ** 2)
             if td_batch is not None and c.real_td_coef > 0:
                 loss = loss + c.real_td_coef * self._real_td_loss(ts, cp, td_batch)
             return loss
@@ -571,13 +585,24 @@ class Agent:
         critic = optax.apply_updates(ts.critic, upd)
         critic_target = optax.incremental_update(critic, ts.critic_target, 1.0 - c.critic_ema)
         ret_scale = 0.99 * ts.ret_scale + 0.01 * aux["spread"]
-        m = self._pmean({"ac/actor_loss": a_loss, "ac/critic_loss": c_loss, "ac/reg_loss": jnp.mean(reg_l),
+        start_tab = ts.start_tab
+        if sq is not None:  # table: running mean of the raw rollout norms (clipped at 30 medians) per start-value quantile
+            gcl = jnp.minimum(gb, 30.0 * jnp.median(gb)) / (jnp.median(gb) + 1e-30)
+            sums = jnp.zeros((c.start_q,)).at[sq].add(gcl)
+            cnt = jnp.zeros((c.start_q,)).at[sq].add(1.0)
+            mean_q = jnp.where(cnt > 0, sums / jnp.maximum(cnt, 1.0), start_tab)
+            start_tab = jnp.where(cnt > 0, c.start_tab_decay * start_tab + (1.0 - c.start_tab_decay) * mean_q, start_tab)
+            cap_m["ac/start_tab_max"] = jnp.max(start_tab) / (jnp.median(start_tab) + 1e-30)
+            cap_m["ac/start_tab_min"] = jnp.min(start_tab) / (jnp.median(start_tab) + 1e-30)
+            cap_m["ac/start_w_max"] = jnp.max(sw_)
+        m = self._pmean({**cap_m, "ac/actor_loss": a_loss, "ac/critic_loss": c_loss, "ac/reg_loss": jnp.mean(reg_l),
                          "ac/imag_return": aux["ret_mean"], "ac/imag_reward": aux["imag_reward"],
                          "ac/imag_cont": aux["imag_cont"], "ac/imag_unc": aux["imag_unc"], "ac/ret_scale": ret_scale,
                          "ac/g_rms": g_rms, "ac/g_max_over_rms": jnp.max(jnp.abs(g)) / g_rms})
         actor_ema = optax.incremental_update(actor, ts.actor_ema, 1.0 - c.ema) if c.ema > 0 else actor
         return ts.replace(actor=actor, actor_ema=actor_ema, actor_opt=actor_opt, critic=critic,
-                          critic_opt=critic_opt, critic_target=critic_target, ret_scale=ret_scale), m
+                          critic_opt=critic_opt, critic_target=critic_target, ret_scale=ret_scale,
+                          start_tab=start_tab), m
 
     def _real_td_loss(self, ts, critic_params, tb):
         """n-step TD regression of the critic on REAL replay windows tb [B, n+1, ...]: target = sum_k g^k alive_k r_k +
@@ -600,10 +625,10 @@ class Agent:
         target = sg(jnp.sum(disc * alive[:, :n] * tb["rew"][:, :n], 1) + c.gamma ** n * alive[:, n] * boot)
         return jnp.mean((self.critic.apply(critic_params, zin[:, 0]) - target) ** 2)
 
-    def ac_update(self, ts: TrainState, obs0, key, hmap0, aux0, td_batch=None) -> tuple[TrainState, dict]:
+    def ac_update(self, ts: TrainState, obs0, key, hmap0, aux0, td_batch=None, sw=None, sq=None) -> tuple[TrainState, dict]:
         c = self.cfg.ac
         if c.pods:
-            return self._ac_update_pods(ts, obs0, key, hmap0, aux0, td_batch)
+            return self._ac_update_pods(ts, obs0, key, hmap0, aux0, td_batch, sw, sq)
         z0 = sg(self.encode(ts.wm, obs0, hmap0))
 
         def actor_loss(actor_params):
@@ -676,7 +701,23 @@ class Agent:
         def ac_body(ts, k):
             k_s, k_i = jax.random.split(k)
             m = self.cfg.ac.start_prio
-            if m > 1:  # oversample start states, keep the ac_batch with the lowest critic values (soft, Gumbel top-k)
+            sw = sq = None
+            if self.cfg.ac.start_draw > 1:  # critic-value-quantile draw from the gradient-norm table, rollouts weighted 1/q
+                ac = self.cfg.ac
+                cand = replay.sample(rb, k_s, ac_batch * ac.start_draw, 1)
+                v = sg(self._start_value(ts, cand["obs"][:, 0], cand["hmap"][:, 0], cand["aux"][:, 0]))
+                n_c = v.shape[0]
+                rank = jnp.argsort(jnp.argsort(v))                                  # 0 = lowest value
+                qi = jnp.minimum((rank * ac.start_q) // n_c, ac.start_q - 1)
+                tab = ts.start_tab
+                rate = jnp.clip(tab / (jnp.median(tab) + 1e-30), 1.0 / ac.start_rate_max, ac.start_rate_max)
+                score = jnp.log(rate[qi]) + jax.random.gumbel(jax.random.fold_in(k_s, 7), v.shape)
+                idx = jax.lax.top_k(score, ac_batch)[1]
+                b = {kk: vv[idx] for kk, vv in cand.items()}
+                sq = qi[idx]
+                w = 1.0 / rate[sq]
+                sw = w / jnp.mean(w)
+            elif m > 1:  # oversample start states, keep the ac_batch with the lowest critic values (soft, Gumbel top-k)
                 cand = replay.sample(rb, k_s, ac_batch * m, 1)
                 v = sg(self._start_value(ts, cand["obs"][:, 0], cand["hmap"][:, 0], cand["aux"][:, 0]))
                 score = -(v - jnp.mean(v)) / (jnp.std(v) + 1e-6) / self.cfg.ac.start_prio_temp
@@ -687,7 +728,7 @@ class Agent:
             td = None
             if self.cfg.ac.real_td_coef > 0:
                 td = replay.sample(rb, jax.random.fold_in(k_s, 1), ac_batch, self.cfg.ac.real_td_n + 1)
-            return self.ac_update(ts, b["obs"][:, 0], k_i, b["hmap"][:, 0], b["aux"][:, 0], td)
+            return self.ac_update(ts, b["obs"][:, 0], k_i, b["hmap"][:, 0], b["aux"][:, 0], td, sw, sq)
 
         new, wm_m = jax.lax.scan(wm_body, ts, jax.random.split(k_wm, t.wm_updates))
         new, ac_m = jax.lax.scan(ac_body, new, jax.random.split(k_ac, t.ac_updates))

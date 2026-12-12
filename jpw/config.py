@@ -123,6 +123,18 @@ class ACCfg:
     # Gumbel top-k sampling from softmax(-z-scored value / start_prio_temp). 0 / 1 = uniform replay states (default).
     start_prio: int = 0
     start_prio_temp: float = 1.0
+    # Faithful "Trust What Repeats" (2611.27648) pieces, off by default:
+    # start_draw > 1: take start_draw x ac.batch candidate start states, rank them by critic value into start_q quantiles, keep a
+    # running table (decay start_tab_decay) of the mean per-rollout gradient norm per quantile, draw ac.batch starts at a rate
+    # proportional to the table (limited to [1/start_rate_max, start_rate_max] of the median entry) and weight every rollout by
+    # 1/q (actor gradient before the cap, and the critic loss) so the expected gradient is unchanged.
+    start_draw: int = 0
+    start_q: int = 32
+    start_tab_decay: float = 0.995
+    start_rate_max: float = 30.0
+    # rollout_cap > 0: cap each ROLLOUT's whole action gradient (all steps, all dims) at rollout_cap x the batch median norm
+    # (w_b = min(1, k med / G_b)); use with ac.cot_clip=0 (the paper does not use the per-step clip).
+    rollout_cap: float = 0.0
     unc_coef: float = 0.0
     latent_noise: float = 0.0
     beta2: float = 0.999           # Adam beta2 of the actor (0.95 in SuperMimic)

@@ -55,6 +55,10 @@ ARMS = {
     "LR1": ("jepa_control_lrdecay_seed7", f"{FULL} train.lr_decay_iters=6000"),    # cosine learning-rate decay to 0.1x over the run
     # from the paper search ('Trust What Repeats', arXiv 2611.27648, preprint): imagination starts prioritised toward low-value (near-failure) states
     "P1": ("jepa_control_priostart_seed7", f"{FULL} ac.start_prio=4 ac.start_prio_temp=1.0"),
+    # faithful 'Trust What Repeats': gradient-norm-table start draw (8x candidates, 32 value quantiles) with 1/q weights in actor and critic,
+    # per-rollout cap at 10x the batch median in place of the per-step clip
+    "P2": ("jepa_control_startdraw_rolloutcap_seed7",
+           f"{FULL} ac.start_draw=8 ac.rollout_cap=10 ac.cot_clip=0"),
     "S": ("jepa_control_allfixes_seed7",
           f"{FULL} ac.decoded_input=true ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 "
           "ac.risk_penalty=0.5 wm.foot_feat=5 wm.foot_res=0.05 ac.edge_penalty=0.05 env.curriculum=true "

@@ -89,7 +89,7 @@ class MimicAgent(Agent):
         return TrainState(wm=wm, wm_target=copy(wm), actor=actor, actor_ema=copy(actor), critic=critic,
                           critic_target=copy(critic), wm_opt=self.wm_tx.init(wm),
                           actor_opt=self.actor_tx.init(actor), critic_opt=self.critic_tx.init(critic),
-                          ret_scale=jnp.ones(()))
+                          ret_scale=jnp.ones(()), start_tab=jnp.ones((self.cfg.ac.start_q,)))
 
     def bind(self, env):
         self.task, self.hm_fn = env._goal_reward, env._hm_pose_fn
@@ -182,7 +182,7 @@ class MimicAgent(Agent):
         z_last = jnp.concatenate([p_l, a_l, ct_l, ext(pos_l, yaw_l, tl_l)[0]], -1)
         return zs, a_s, z_last, rs, cs
 
-    def ac_update(self, ts, obs0, key, hmap0, aux0, td_batch=None):  # td_batch (real-data TD) is a JEPA-agent option; unused here
+    def ac_update(self, ts, obs0, key, hmap0, aux0, td_batch=None, sw=None, sq=None):  # td_batch / start-draw weights are JEPA-agent options; unused here
         c = self.cfg.ac
         H, B, A = c.horizon, obs0.shape[0], self.spec.act_dim
         k_roll, k_perm = jax.random.split(key)
