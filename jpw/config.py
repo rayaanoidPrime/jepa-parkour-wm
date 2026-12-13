@@ -55,7 +55,11 @@ class WMCfg:
     phys_stopgrad: bool = False    # True: the decoder is trained on detached latents (its loss cannot reshape the encoder / dynamics)
     risk_loss_coef: float = 0.0    # > 0: add a risk head P(fall within the rest of the window | z, a) with this loss weight
     risk_pos_weight: float = 3.0   # extra BCE weight on the (rare) fall class of the risk head: w = 1 + this
-    jepa_coef: float = 1.0         # weight of the latent-prediction (JEPA) loss; 0 = latent trained only by the state / reward / contact heads (+ VICReg)
+    # weight of the decoded `feet_z` group (ABSOLUTE world foot height) in the decoder loss. It is not observable from the obs (the heightmap is
+    # base-relative): tools/decoder_check.py measured 9 nominal units RMS (22 on stairs_down) vs 0.2-0.5 for every other group, so with the
+    # +-10 clip it dominates the decoder loss. 0 = do not fit it (foot height relative to the base stays in `feet_rel`).
+    feet_z_weight: float = 1.0
+    jepa_coef: float = 1.0        # weight of the latent-prediction (JEPA) loss; 0 = latent trained only by the state / reward / contact heads (+ VICReg)
     hard_frac: float = 0.0         # fraction of each world-model batch drawn from windows that contain or lead up to a fall
     bank_frac: float = 0.0         # fraction of each world-model batch drawn from the persistent per-terrain failure bank (0 = off)
     bank_per_type: int = 2048      # failure windows kept per terrain type (reservoir sampled over the whole run)
@@ -123,6 +127,8 @@ class ACCfg:
     # state). Same information as the latent control, and no real/imagined input mismatch. Read at trace time, so it can also
     # be switched on when evaluating a state_input checkpoint (`jpw.eval --set ac.decoded_only=true`).
     decoded_only: bool = False
+    # mask_feet_z (with state_input): zero the `feet_z` dims (absolute world foot height) of the actor / critic state input, real and imagined.
+    mask_feet_z: bool = False
     # risk_penalty > 0 (needs wm.risk_loss_coef > 0): imagined reward -= risk_penalty * P(fall within k | z, a) (gradient flows)
     risk_penalty: float = 0.0
     # edge_penalty > 0 (needs wm.foot_feat >= 3): imagination-only shaping, reward -= edge_penalty * sum_feet P(contact) *

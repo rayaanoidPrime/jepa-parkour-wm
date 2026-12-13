@@ -20,6 +20,8 @@ from jpw.spec import Spec
 
 sg = jax.lax.stop_gradient
 LAST_ACT_PRIV = slice(81, 93)  # noise-free copy of the last action in the privileged observation
+_FZ_I = go1_state.NAMES.index("feet_z")
+FEET_Z = slice(int(go1_state.OFFS[_FZ_I]), int(go1_state.OFFS[_FZ_I + 1]))  # absolute world foot heights in the physical state
 
 
 @struct.dataclass
@@ -233,8 +235,12 @@ class Agent:
 
     def pol_state(self, obs, aux):
         """Exact-state actor input (ac.state_input): [normalised physical state, previous action, foot contacts]."""
-        p = go1_state.phys_targets(obs[..., :go1_state.OBS_DIM], aux) / self._sd
+        p = self._mask_fz(go1_state.phys_targets(obs[..., :go1_state.OBS_DIM], aux) / self._sd)
         return jnp.concatenate([p, obs[..., LAST_ACT_PRIV], obs[..., go1_state.CONTACT]], -1)
+
+    def _mask_fz(self, phys):
+        """ac.mask_feet_z: zero the absolute foot heights of a (normalised) physical-state vector used as policy input."""
+        return phys.at[..., FEET_Z].set(0.0) if self.cfg.ac.mask_feet_z else phys
 
     def plan(self, ts: TrainState, obs, hmap, aux, key, deterministic=False, ema=False):
         """TD-MPC2-style MPPI around the actor's prior (see ACCfg.plan_*). Each env's candidate perturbation sequences
@@ -282,7 +288,7 @@ class Agent:
         both with the previous action and foot contacts). Plain latent otherwise."""
         if not (self.state_input or self.decoded_input):
             return z
-        phys = self.wm.apply(wm_params, z, method=WorldModel.decode)
+        phys = self._mask_fz(self.wm.apply(wm_params, z, method=WorldModel.decode))
         parts = [phys, a_prev, pc]
         return jnp.concatenate(([z] if self.decoded_input else []) + parts, -1)
 
@@ -391,14 +397,15 @@ class Agent:
         tgt = go1_state.phys_targets(batch["obs"], batch["aux"])                 # [B, K+1, P]
         e_enc = jnp.clip((self.decode_phys(wm_params, z_all) - tgt) / self._nom, -10.0, 10.0)
         e_pred = jnp.clip((self.decode_phys(wm_params, z_pred) - tgt[:, 1:]) / self._nom, -10.0, 10.0)
-        l_pred = jnp.sum(alive[..., None] * e_pred**2) / (jnp.maximum(alive.sum(), 1.0) * e_pred.shape[-1])
+        gw = jnp.ones(e_pred.shape[-1]).at[FEET_Z].set(self.cfg.wm.feet_z_weight)   # per-dimension loss weight
+        l_pred = jnp.sum(alive[..., None] * gw * e_pred**2) / (jnp.maximum(alive.sum(), 1.0) * e_pred.shape[-1])
         metrics = {}
         m_last = alive[:, -1]
         for i, name in enumerate(go1_state.NAMES):  # rollout error at step K, in nominal-error units
             sl = e_pred[:, -1, go1_state.OFFS[i]:go1_state.OFFS[i + 1]]
             metrics[f"wm/phys_{name}"] = jnp.sqrt(jnp.sum(m_last[:, None] * sl**2) /
                                                   (jnp.maximum(m_last.sum(), 1.0) * sl.shape[-1]))
-        phys_l = jnp.mean(e_enc**2) + l_pred
+        phys_l = jnp.mean(gw * e_enc**2) + l_pred
         return phys_l, {"wm/phys": phys_l, **metrics}
 
     def _ens_loss(self, wm_params, z0, z_pred, target, batch, alive, key):

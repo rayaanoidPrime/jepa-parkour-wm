@@ -56,6 +56,10 @@ ARMS = {
     # (R1) a fall fix should turn into success rather than timeouts.
     "D2R": ("jepa_ladder_D2R_decodedonly_fallaware_seed7",
             f"{L2} ac.decoded_only=true wm.cont_coef=1 ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),
+    # D2F: D2 without the unobservable ABSOLUTE foot height: tools/decoder_check.py on D2 seed 7 found feet_z decoded at 9 nominal units RMS (22 on
+    # stairs_down; every other group 0.2-0.5), shifting actions by 0.05 rms (0.07-0.08 on stairs_down/climb_up/stones) and dominating the decoder loss.
+    # Not fitted (wm.feet_z_weight=0) and masked out of the policy input (ac.mask_feet_z); foot height relative to the base stays (feet_rel).
+    "D2F": ("jepa_ladder_D2F_decodedonly_nofeetz_seed7", f"{L2} ac.decoded_only=true wm.feet_z_weight=0 ac.mask_feet_z=true"),
     # D2T: D2 + a FIXED tile prior that oversamples D2's weak tiles (held-out climb_up .39, stairs_up .75, stairs_down .81, rough .82, boxes .86).
     # Not the success-guided curriculum (T1 hurt: its moving mix). Evaluation stays uniform over tiles.
     "D2T": ("jepa_ladder_D2T_decodedonly_tileboost_seed7",

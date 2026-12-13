@@ -124,6 +124,28 @@ def test_decoded_only_reads_the_decoded_state_not_the_exact_one():
         Agent(_cfg(["ac.decoded_only=true"]), spec)  # needs state_input
 
 
+def test_feet_z_can_be_dropped_from_the_decoder_loss_and_the_policy_input():
+    from jpw.agent import FEET_Z
+
+    agent, spec = _agent(_cfg(["ac.state_input=true", "ac.decoded_only=true", "wm.feet_z_weight=0", "ac.mask_feet_z=true"]))
+    ts = agent.init(jax.random.PRNGKey(0))
+    b = _buffer(spec)
+    obs, hm, aux = (b.data[k][0, :4].astype(jnp.float32) for k in ("obs", "hmap", "aux"))
+    base = agent.real_pol_base(ts.wm, obs, hm, aux)
+    assert float(jnp.abs(base[..., FEET_Z]).max()) == 0.0 and float(jnp.abs(base).max()) > 0
+    batch = replay.sample(b, jax.random.PRNGKey(2), 8, agent.cfg.wm.pred_horizon + 1)
+    moved = {**batch, "aux": batch["aux"].at[..., 9:19:3].add(0.5)}       # shift only the feet's world z
+    l0, _ = agent.wm_loss(ts.wm, ts.wm_target, batch, jax.random.PRNGKey(3))
+    l1, _ = agent.wm_loss(ts.wm, ts.wm_target, moved, jax.random.PRNGKey(3))
+    # feet z also enters feet_rel (relative to the base), so only the absolute part may be ignored: compare against a weighted run
+    agent_w, _ = _agent(_cfg(["ac.state_input=true", "ac.decoded_only=true"]))
+    l0w, _ = agent_w.wm_loss(ts.wm, ts.wm_target, batch, jax.random.PRNGKey(3))
+    l1w, _ = agent_w.wm_loss(ts.wm, ts.wm_target, moved, jax.random.PRNGKey(3))
+    assert abs(float(l1) - float(l0)) < abs(float(l1w) - float(l0w))
+    ts2, m = jax.jit(agent.update)(ts, b, jax.random.PRNGKey(1))
+    assert np.isfinite(float(m["ac/actor_loss"]))
+
+
 def test_dynamics_step_depends_on_the_terrain_features():
     from jpw.models import WorldModel
 
