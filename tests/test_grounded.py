@@ -319,3 +319,45 @@ def test_gradient_agreement_diagnostic_runs():
     out = grad_agreement(agent, ts, d["obs"], d["aux"], d["hmap"].astype(jnp.float32), B=8, pairs=((0, 8), (2, 10)))
     assert all(np.isfinite(v) for v in out.values())
     assert -1.0 <= out["cos_batches"] <= 1.0 and -1.0 <= out["cos_same_batch"] <= 1.0 and out["gnorm"] > 0
+
+
+def test_fine_heightmap_is_policy_only_and_read_at_the_true_or_imagined_pose():
+    """ac.fine_hm: a 19 x 9 patch at 5 cm appended to the actor / critic extras; real steps read it at aux's pose; the
+    world model's dynamics input is unchanged; acting without aux is refused."""
+    from jpw import terrain_grid as tg
+
+    agent, spec = _agent(_cfg(["ac.state_input=true", "ac.decoded_only=true", "ac.fine_hm=true"]))
+    seen = []
+
+    def fine_fn(pos, yaw):  # a terrain that depends on x, at the FINE_X / FINE_Y points
+        gx, gy = np.meshgrid(tg.FINE_X, tg.FINE_Y, indexing="ij")
+        seen.append(pos.shape)
+        return 0.1 * jnp.sin(pos[..., 0, None, None] + 3 * jnp.cos(yaw)[..., None, None] * gx) + 0 * gy
+    agent.fine_fn = fine_fn
+    base_agent, _ = _agent(_cfg(["ac.state_input=true", "ac.decoded_only=true"]))
+    assert agent.ext_dim - base_agent.ext_dim == 19 * 9
+    ts = agent.init(jax.random.PRNGKey(0))
+    b = _buffer(spec)
+    obs, hm, aux = (b.data[k][0, :4].astype(jnp.float32) for k in ("obs", "hmap", "aux"))
+    e0 = agent.ext_features(obs, hm, aux)
+    e1 = agent.ext_features(obs, hm, aux.at[..., 0].add(0.7))   # move the base: only the fine part changes
+    n = base_agent.ext_dim
+    np.testing.assert_allclose(np.asarray(e0[..., :n]), np.asarray(e1[..., :n]))
+    assert float(jnp.abs(e0[..., n:] - e1[..., n:]).max()) > 0
+    assert agent.act(ts, obs, None, hm, deterministic=True, aux=aux).shape == (4, 12)
+    with pytest.raises(ValueError):
+        agent.act(ts, obs, None, hm, deterministic=True)
+    ts2, m = jax.jit(agent.update)(ts, b, jax.random.PRNGKey(1))
+    assert np.isfinite(float(m["ac/actor_loss"]))
+    assert seen  # imagination / real TD went through the fine lookup
+
+
+def test_terrain_field_patch_matches_the_default_heightmap():
+    from jpw import terrain_grid as tg
+
+    g = tg.TerrainGrid(seed=0)
+    f = tg.TerrainField(g)
+    pos, yaw = jnp.asarray([[12.0, 13.0, 0.3]]), jnp.asarray([0.4])
+    np.testing.assert_allclose(np.asarray(f.heightmap_pose_fn()(pos, yaw)),
+                               np.asarray(f.heightmap_pose_fn(tg.HM_X, tg.HM_Y)(pos, yaw)))
+    assert f.heightmap_pose_fn(tg.FINE_X, tg.FINE_Y)(pos, yaw).shape == (1, 19, 9)

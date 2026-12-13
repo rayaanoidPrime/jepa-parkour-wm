@@ -26,6 +26,8 @@ PLATFORM = 2.0       # start platform width (m)
 NOMINAL_BASE_H = 0.27                # standing base height: the heightmap is relative to the base plus this
 HM_X = np.linspace(-0.2, 1.2, 12)    # heightmap sample points ahead of the base (yaw frame)
 HM_Y = np.linspace(-0.5, 0.5, 8)
+FINE_X = np.linspace(-0.30, 0.60, 19)  # ac.fine_hm: the policy-only patch around the feet, 5 cm apart
+FINE_Y = np.linspace(-0.20, 0.20, 9)
 RADIUS = 3.7         # structures extend to this Chebyshev distance from the tile centre
 HEIGHT_SCALE = 0.55  # Go1 vs the G1 / ANYmal stair, box and slope heights
 LENGTH_SCALE = 0.65  # Go1 vs ANYmal stone sizes and gaps
@@ -224,9 +226,10 @@ class TerrainField:
     def height(self, x, y):
         return ndi.map_coordinates(self.e, [y / RES, x / RES], order=1, mode="nearest")
 
-    def heightmap_pose_fn(self):
-        """(pos [..., 3], yaw [...]) -> heightmap [..., 12, 8] (ahead of the base, yaw-aligned), relative to the base."""
-        gx, gy = np.meshgrid(HM_X, HM_Y, indexing="ij")
+    def heightmap_pose_fn(self, xs=HM_X, ys=HM_Y):
+        """(pos [..., 3], yaw [...]) -> heightmap [..., len(xs), len(ys)] (heading-frame sample points, default the 12 x 8
+        map ahead of the base), relative to the base."""
+        gx, gy = np.meshgrid(xs, ys, indexing="ij")
         gx, gy = jnp.asarray(gx, jnp.float32), jnp.asarray(gy, jnp.float32)
 
         def fn(pos, yaw):

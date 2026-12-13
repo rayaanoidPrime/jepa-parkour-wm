@@ -24,7 +24,7 @@ def rollout(cfg, agent, ts, env, cell: int, seed: int):
     """One episode on tile `cell` (level * num_types + type). Returns (qpos [T, nq], goal [3], reached, steps)."""
     reset, step = jax.jit(env.reset), jax.jit(env.step)
     act = jax.jit(lambda ts, s: agent.act(ts, get_obs(s.obs), None, get_hmap(s.obs), deterministic=True,
-                                          ema=cfg.ac.ema > 0))
+                                          ema=cfg.ac.ema > 0, aux=s.info["aux"].astype(jnp.float32)))
     key = jax.random.split(jax.random.PRNGKey(seed), 1)
     state = reset(jnp.concatenate([key, jnp.asarray([[cell]], key.dtype)], -1))
     goal = np.asarray(state.info["goal"][0])

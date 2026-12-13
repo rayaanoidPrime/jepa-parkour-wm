@@ -129,6 +129,11 @@ class ACCfg:
     decoded_only: bool = False
     # mask_feet_z (with state_input): zero the `feet_z` dims (absolute world foot height) of the actor / critic state input, real and imagined.
     mask_feet_z: bool = False
+    # fine_hm: append a finer terrain patch around the robot to the actor / critic extras ONLY (the world model keeps the
+    # 12 x 8 map): 19 x 9 points at 5 cm (= the terrain grid's resolution), x -0.30..+0.60 m, y -0.20..+0.20 m in the
+    # heading frame, relative to the base like the coarse map. Real steps read it at the true pose (aux), imagination
+    # at the integrated pose, so the actor sees the same quantity in both; it is noise-free (the coarse map has hmap_noise).
+    fine_hm: bool = False
     # risk_penalty > 0 (needs wm.risk_loss_coef > 0): imagined reward -= risk_penalty * P(fall within k | z, a) (gradient flows)
     risk_penalty: float = 0.0
     # edge_penalty > 0 (needs wm.foot_feat >= 3): imagination-only shaping, reward -= edge_penalty * sum_feet P(contact) *

@@ -110,7 +110,11 @@ class Agent:
             phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)) + 4 * w.foot_feat**2, ens_size=w.ens,
             risk=w.risk_loss_coef > 0, pred_hidden=w.pred_hidden, pred_depth=w.pred_depth,
         )
-        self.ext_dim = gt.GOAL_FEAT_DIM + int(np.prod(spec.hmap_shape))
+        self.fine_dim = len(tg.FINE_X) * len(tg.FINE_Y) if cfg.ac.fine_hm else 0
+        self.ext_dim = gt.GOAL_FEAT_DIM + int(np.prod(spec.hmap_shape)) + self.fine_dim
+        if cfg.ac.fine_hm and (spec.act_dim != 12 or cfg.ac.plan_samples > 0):
+            raise ValueError("ac.fine_hm needs 12-d actions and no planner")
+        self.fine_fn = None  # (pos, yaw) -> the policy-only fine terrain patch (ac.fine_hm), set by `bind`
         self.state_input = cfg.ac.state_input
         if self.state_input and (spec.act_dim != 12 or cfg.ac.plan_samples > 0):
             raise ValueError("ac.state_input needs 12-d actions and no planner")
@@ -188,7 +192,7 @@ class Agent:
     def _start_value(self, ts, obs, hmap, aux):
         """Critic value of real replay states (the policy-input path of `act`), used to prioritise imagination starts."""
         base = self.real_pol_base(ts.wm, obs, hmap, aux)
-        return self.value(ts.critic, jnp.concatenate([base, self.ext_features(obs, hmap)], -1))
+        return self.value(ts.critic, jnp.concatenate([base, self.ext_features(obs, hmap, aux)], -1))
 
     def _pmean(self, x):
         return jax.lax.pmean(x, self.axis) if self.axis else x
@@ -201,6 +205,8 @@ class Agent:
     def bind(self, env):
         """Take the goal reward, heightmap lookup and foot-patch lookup from the unwrapped env."""
         self.task, self.hm_fn = env._goal_reward, env._hm_pose_fn
+        if self.cfg.ac.fine_hm:
+            self.fine_fn = env._field.heightmap_pose_fn(tg.FINE_X, tg.FINE_Y)
         if self.cfg.wm.foot_feat:
             self.foot_fn = env._field.foot_patch_fn(self.cfg.wm.foot_feat, self.cfg.wm.foot_res)
 
@@ -229,9 +235,19 @@ class Agent:
         """Latent -> exact physical state in raw units (see go1_state.GROUPS)."""
         return self.wm.apply(wm_params, z, method=WorldModel.decode) * self._sd
 
-    def ext_features(self, obs, hmap):
-        """Goal features (in the observation) + flattened heightmap: the actor / critic extras."""
-        return jnp.concatenate([obs[..., go1_state.GOAL], hmap.reshape(*hmap.shape[:-2], -1)], -1)
+    def ext_features(self, obs, hmap, aux=None):
+        """Goal features (in the observation) + flattened heightmap (+ the fine patch at the true pose when ac.fine_hm):
+        the actor / critic extras of REAL states."""
+        e = [obs[..., go1_state.GOAL], hmap.reshape(*hmap.shape[:-2], -1)]
+        if self.cfg.ac.fine_hm:
+            if aux is None:
+                raise ValueError("ac.fine_hm needs aux (the base pose) when acting")
+            e.append(self._fine(aux[..., :3], gt.yaw_from_quat(aux[..., 3:7])))
+        return jnp.concatenate(e, -1)
+
+    def _fine(self, pos, yaw):
+        f = self.fine_fn(pos, yaw)
+        return f.reshape(*f.shape[:-2], -1)
 
     def pol_state(self, obs, aux):
         """Exact-state actor input (ac.state_input): [normalised physical state, previous action, foot contacts]."""
@@ -254,7 +270,7 @@ class Agent:
         k_roll, k_it, k_fin = jax.random.split(key, 3)
         actor_p = ts.actor_ema if ema else ts.actor
         z0 = self.encode(ts.wm, obs, hmap)
-        zin0 = jnp.concatenate([z0, self.ext_features(obs, hmap)], -1)
+        zin0 = jnp.concatenate([z0, self.ext_features(obs, hmap, aux)], -1)
         prior = jnp.tanh(self.actor.apply(actor_p, zin0)[0])                       # [n, A]
         rep = lambda x: jnp.repeat(x, N, axis=0)                                   # env-major [n * N, ...]
         z0t, obst, auxt = rep(z0), rep(obs), rep(aux)
@@ -296,7 +312,7 @@ class Agent:
         if self.cfg.ac.plan_samples > 0 and aux is not None and self.task is not None:
             return self.plan(ts, obs, hmap, aux, key, deterministic, ema)
         base = self.real_pol_base(ts.wm, obs, hmap, aux)
-        z = jnp.concatenate([base, self.ext_features(obs, hmap)], -1)
+        z = jnp.concatenate([base, self.ext_features(obs, hmap, aux)], -1)
         mean, std = self.actor.apply(ts.actor_ema if ema else ts.actor, z)
         if deterministic:
             return jnp.tanh(mean)
@@ -452,7 +468,10 @@ class Agent:
 
         def ext(pos, yaw, tl):
             tf = hm_fn(pos, yaw).reshape(nb, -1)
-            return jnp.concatenate([gt.goal_features(pos, yaw, gxy, gyaw, tl), tf], -1), tf
+            e = [gt.goal_features(pos, yaw, gxy, gyaw, tl), tf]
+            if self.cfg.ac.fine_hm:   # policy-only fine patch at the integrated pose; the dynamics keep tf
+                e.append(self._fine(pos, yaw))
+            return jnp.concatenate(e, -1), tf
 
         a_cfg = self.cfg.ac
         tile_xy = None
@@ -623,7 +642,7 @@ class Agent:
         c = self.cfg.ac
         n = tb["obs"].shape[1] - 1
         z = sg(self.real_pol_base(ts.wm, tb["obs"], tb["hmap"], tb["aux"]))
-        zin = jnp.concatenate([z, self.ext_features(tb["obs"], tb["hmap"])], -1)           # [B, n+1, D]
+        zin = jnp.concatenate([z, self.ext_features(tb["obs"], tb["hmap"], tb["aux"])], -1)           # [B, n+1, D]
         alive = jnp.cumprod(1.0 - tb["done"][:, :n], axis=1)
         alive = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive], 1)                   # alive_k, k = 0..n
         disc = c.gamma ** jnp.arange(n)
