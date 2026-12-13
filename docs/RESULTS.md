@@ -65,6 +65,10 @@ stones .72 vs .30 at 192, stairs_up .76 vs .61 at 192), `feet_z` the worst-predi
 
 | `jepa_ladder_D2F_decodedonly_nofeetz_seed7` D2F (sb-48a7) | D2 + absolute foot height dropped (`wm.feet_z_weight=0 ac.mask_feet_z=true`) | .104 .602 .687 .734 **.791** .779 .748 .744 .760 .687 .663 (last-3 .703) | .719/.698 (mean .708) | **worse than D2** (-7.5): stairs_up .23 (D2 .75), boxes .65, rough .62; climb_up .50 (D2 .39) better; tilt .15-.18 |
 
+| `jepa_ladder_D2R_decodedonly_fallaware_seed7` D2R (sb-48a7) | D2 + fall-aware imagination (learned continue x10, risk head + penalty 0.5, `wm.cont_coef=1`) | .343 .650 .708 .709 .748 **.796** .739 .723 .733 .663 .717 (last-3 .704) | .758/.763 (mean .760) | -2.3 vs D2 (within ~1 seed's spread); **climb_up .72 (D2 .39)**, stairs_down .98 (.81); but stairs_up .29 (.75), boxes .70 (.86), rough .68 (.82) |
+
+**D2R diagnosis:** imag/real reward 1.09, survival imagined .969 vs real .936; fall optimism at obstacles reduced on climb_up (t0=64 .90/.79 vs D2 .73/.58) but still large on stairs_up (.76/.49) and stones (.56/.35). Both D2R and D2F lose stairs_up (.29, .23) while D2 seed 7 had .75: whether D2 seed 7's stairs_up is the outlier is open (control .46, L2 .72).
+
 **D2F diagnosis:** imag/real reward 1.26 (D2 1.04), survival imagined .939 vs real .852 (D2 .967/.944): removing the absolute foot height made the model *more*
 optimistic about falls at obstacles (t0=64 stairs_up .46/.20, climb_up .65/.31, stairs_down .88/.57) and the gradient tail heavier (p99.9/median 1239 vs 549).
 Reading [H]: absolute foot height, though badly decoded (9 cm RMS), still carried terrain-relative information the model used (e.g. a stair's height change

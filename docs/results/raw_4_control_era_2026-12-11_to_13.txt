@@ -313,3 +313,24 @@ PERTYPE t0=64: stairs_down .88/.57 stairs_up .46/.20 boxes .75/.55 rough .89/.66
 IMAGINE imag_reward_sum=5.60 real_reward_sum=4.44 imag/real=1.26 survival imagined=0.939 real=0.852
 decoder_check (seed 1): DECODE rms linvel=0.29 gyro=0.23 angvel=0.26 gravity=0.19 jpos=0.50 jvel=0.38 force=0.23 feet_vel=0.18 feet_z=32.49 (not fitted, expected) feet_rel=0.21.
   Its ACTION number (0.378) is INVALID: the tool fed unmasked feet_z to an actor trained with it masked (tool fixed afterwards).
+
+=== D2R jepa_ladder_D2R_decodedonly_fallaware_seed7 (sb-48a7, commit 675994a; D2 + wm.cont_coef=1 ac.learned_cont wm.cont_fall_weight=10 risk head 1.0/3, ac.risk_penalty=0.5) ===
+EVAL it=500 .343 | 1000 .650 | 1500 .708 | 2000 .709 | 2500 .748 | 3000 .796 (best) | 3500 .739 | 4000 .723 | 4500 .733 | 5000 .663 | 5500 .717. last-3 .704
+Held-out (ckpt_final, 1024 eps):
+== terrain_seed 1
+EVAL episodes=1024  return=152.9  length=325.9  final_dist_m=0.3221  goal_success_rate=0.7578  timeout_frac=0.7578
+ENDED-BY tilt=0.13  belly=0.15  fell=0.00  left_tile=0.00  base_done=0.00
+TYPES  stairs_down=0.97(96)  stairs_up=0.29(96)  boxes=0.73(94)  rough=0.68(98)  slope_down=1.00(92)  slope_up=0.99(102)  flat=1.00(108)  stones=0.01(88)  climb_up=0.67(82)  climb_down=0.98(88)  gap=0.95(80)
+== terrain_seed 2
+EVAL episodes=1024  return=154.3  length=328.4  final_dist_m=0.3217  goal_success_rate=0.7627  timeout_frac=0.7637
+ENDED-BY tilt=0.13  belly=0.14  fell=0.00  left_tile=0.00  base_done=0.00
+TYPES  stairs_down=0.98(96)  stairs_up=0.29(96)  boxes=0.66(94)  rough=0.67(98)  slope_down=1.00(92)  slope_up=1.00(102)  flat=1.00(108)  stones=0.02(88)  climb_up=0.76(82)  climb_down=0.99(88)  gap=0.97(80)
+jpw.diagnose --late (ckpt_final, training terrain):
+EVAL success=[0.745, 0.736] mean=0.741
+TYPES stairs_down=0.95 stairs_up=0.34 boxes=0.60 rough=0.64 slope_down=1.00 slope_up=0.98 flat=1.00 stones=0.00 climb_up=0.77 climb_down=0.97 gap=0.97
+ENDEDBY tilt=0.142 belly=0.149 fell=0.000 left_tile=0.001 base_done=0.001
+MODEL err@1=1.207 err@8=1.790 err@32=2.199 | GRADTAIL gt32 tail 402 | GRADAGREE cos 0.723 / 0.911
+err@32 by group: linvel=1.97 gyro=2.64 angvel=3.13 gravity=1.70 jpos=2.43 jvel=2.21 force=1.34 feet_vel=1.54 feet_z=3.38 feet_rel=1.16
+PERTYPE t0=32: stairs_up .99/.94 boxes .99/.81 rough .87/.73 stones .94/.73 climb_up 1.00/.93
+PERTYPE t0=64: stairs_down .97/.91 stairs_up .76/.49 boxes .85/.73 rough .86/.78 stones .56/.35 climb_up .90/.79
+IMAGINE imag_reward_sum=6.56 real_reward_sum=6.02 imag/real=1.09 survival imagined=0.969 real=0.936
