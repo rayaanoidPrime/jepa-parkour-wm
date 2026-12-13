@@ -94,6 +94,29 @@ def evaluate(cfg, agent, ts, spec, episodes: int, seed: int = 0, only_types=None
             "why": why_tot, "by_type": by_type, "by_level": by_level}
 
 
+def load_any(path: str):
+    """(cfg, spec, agent, ts, meta) from a jpw.train checkpoint (jpw.checkpoint) or a jpw.ppo checkpoint (a plain pickle of
+    {it, env_steps, ts: PPOState, cfg}; the PPO policy reads the noisy proprio, goal features and heightmap)."""
+    import pickle
+
+    with open(path, "rb") as f:
+        blob = pickle.load(f)
+    if "version" in blob:
+        return checkpoint.load(path)
+    from types import SimpleNamespace
+
+    from jpw import go1_state
+    from jpw.config import Config
+    from jpw.ppo import PPO
+    from jpw.spec import Spec
+
+    cfg = Config.from_dict(blob["cfg"])
+    spec = Spec(obs_dim=go1_state.GOAL_OBS_DIM, act_dim=12, hmap_shape=(12, 8), contact_dim=4, aux_dim=19)
+    cfg.ac.ema = 0.0  # PPO has no EMA actor
+    agent = PPO(spec, SimpleNamespace(lr=3e-4, no_goal=False))
+    return cfg, spec, agent, blob["ts"], {"it": blob["it"], "env_steps": blob["env_steps"]}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ckpt", required=True)
@@ -105,7 +128,7 @@ def main(argv=None):
     p.add_argument("--levels", nargs="*", type=int, default=None, help="evaluate only these difficulty levels")
     args = p.parse_args(argv)
 
-    cfg, spec, agent, ts, meta = checkpoint.load(args.ckpt)
+    cfg, spec, agent, ts, meta = load_any(args.ckpt)
     cfg.env.num_envs = args.num_envs
     cfg.env.domain_randomization = False
     cfg.env.hmap_noise = 0.0
