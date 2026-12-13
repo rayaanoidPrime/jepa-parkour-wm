@@ -17,4 +17,4 @@ Numbers are single seeds. Read `docs/HANDOFF.md` section 6 for the consolidated 
 | `jepa_control_terrain_arms_molab_sb-6f0b_2026-12-11.txt`, `jepa_control_pertile_diag_2026-12-11.txt` | T1, T2, S and the control diagnosis |
 | `jepa_round2_amd_priostart_imagnoise_*` | P1 and N1 on AMD |
 | `jepa_round2_p2_r1_d1_*`, `jepa_round2_p2_startdraw_*`, `jepa_round2_d1_decodedinput_*` | P2, R1, D1 (overlapping files from two sessions) |
-| *(missing)* | R1 diagnosis and B1 held-out/diagnosis: values are in HANDOFF section 6; raw logs live on the AMD cluster |
+| `jepa_R1_B1_amd_2026-12-13.txt` | R1 held-out + full diagnosis (AMD rerun), B1 curve (B1 held-out/diagnosis pending, job 7872) |

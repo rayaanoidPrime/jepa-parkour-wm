@@ -173,15 +173,14 @@ Speed: ~5k env steps/s per GPU alone, ~1.45 it/s; three runs sharing a GPU each 
 uploads the log and `ckpt_latest/best/final` every 600 s and squashes history so overwritten copies do not accumulate (it retries on HTTP
 500; an earlier version died and lost L1/L2 backups). The token is the user's, read from `HF_TOKEN`; **on the user's laptop it is at
 `~/.cache/huggingface/token`; place it on a sandbox only with fresh approval, mode 600 at `/marimo/.hf_token`, `os.remove` afterwards.**
-Contents (as of 2026-12-12, may have changed): control (best/final/latest), `jepa_control_curriculum_on_seed7/ckpt_final.pkl`,
-L1 and L2 (all three), logs of every run; two empty stub folders from stopped L2-based runs. Weak-arm checkpoints were deleted.
+**The HF repo was emptied on 2026-12-13 at the user's request (all 23 files, history squashed): the control, T1, L1, L2 checkpoints and all synced logs are GONE from HF.
+The control and L1/L2 checkpoints therefore no longer exist anywhere we know of (their sandboxes are gone); retraining the control (~4 h on AMD) is the way to get them back. Result numbers remain in `docs/results/`.**
 
 **Where checkpoints and logs live now:**
 - AMD `~/jpw_baselines/runs`: `ppo_curriculumon_4500it_seed0` (best, final), `mimic_eta0.05_6k_seed0` (best, final, latest),
   `jepa_ladder_L3_stateinput_fulljepa_seed7` (best, latest; killed at ~it 4600), `jepa_control_riskhead_learnedcont_seed7` (R1: all three),
   `jepa_control_failurebank25_seed7` (B1: all three; held-out eval submitted as job 7872, **pending when last checked**). 1.2 GB.
-- AMD `/mnt/data/rayaang/jpw_dg`: 28 GB of old run directories A0-A5, B0-B5, E1-E4 with numbered checkpoints (2026-12-06..08 era,
-  agent types partly unrecorded). Safe to delete if space is needed, but no one has asked.
+- AMD `/mnt/data/rayaang/jpw_dg/runs` (28 GB of dip-era runs A0-A5, B0-B5, E1-E4) was **deleted 2026-12-13** at the user's request (their numbers are in `docs/results/dg_*`); ~2 MB of old code remains there.
 - Laptop `C:\Users\Rayaan\Downloads\jepa_parkour_papers\` (+ subfolders `jepa_wm`, `playwm_page`, `trust_what_repeats`): ~25 PDFs with
   `.txt` extractions. Not in the repo. Local HF log copies: `C:\Users\Rayaan\.claude\jobs\06786e10\tmp\hf_runs\` (X1, X2 logs).
 
@@ -247,11 +246,10 @@ stones .72 vs .30 at 192, stairs_up .76 vs .61 at 192), `feet_z` the worst-predi
 | `jepa_control_decodedinput_seed7` D1 (rerun) | latent + decoded state as policy input | .007 .379 .293 .617 .641 .619 .655 .642 .516 .545 **.408** | .505/.494 (other log .493) | collapsed late; imag/real reward 2.43 |
 | `jepa_control_failurebank25_seed7` B1 (AMD rerun) | wm.bank_frac=0.25 | .004 .095 .398 .601 .664 .356 .612 .622 .577 .592 **.686** | **not yet run** (job 7872 pending) | unknown |
 
-(R1 held-out: the first poll read .685/.691 from the held-out log; the later `heldout_*` log shows .676/.673. The log on AMD is authoritative;
-treat R1 held-out as ~0.68.) The original sandbox-6f0b runs of D1/R1/B1 are lost (last seen 0.602 / 0.694 / 0.723 at it 4500/4000/4500).
+(R1 held-out: .676/.673 from the AMD log, recorded with its full diagnosis in `docs/results/jepa_R1_B1_amd_2026-12-13.txt`; an earlier poll's .685/.691 was misread.) The original sandbox-6f0b runs of D1/R1/B1 are lost (last seen 0.602 / 0.694 / 0.723 at it 4500/4000/4500).
 `jepa_round2_*` files in `docs/results/` hold these numbers; the table above is the consolidated copy.
 
-**R1 diagnosis (training terrain, ckpt_final):** success .677; ENDEDBY tilt .193 belly .143, **70% timeouts**; per tile stairs_down .62 stairs_up .51
+**R1 diagnosis (training terrain, ckpt_final; full table in `docs/results/jepa_R1_B1_amd_2026-12-13.txt`):** success .677; ENDEDBY tilt .193 belly .143, **70% timeouts**; per tile stairs_down .62 stairs_up .51
 boxes .75 rough .57 slopes/flat ~1.0 stones .00 climb_up .36 climb_down .90 gap .92; model err@1/8/32 = 1.50/1.96/2.18; imagined survival .968 vs real .947
 (well calibrated) but imagined/real reward 2.86 [M].
 
@@ -265,7 +263,7 @@ boxes .75 rough .57 slopes/flat ~1.0 stones .00 climb_up .36 climb_down .90 gap 
 3. **Model beliefs are the likelier failure site, but it is correlational.** Imagined survival stays ~0.93-0.97 while real survival of the same policy falls
    to 0.5-0.65; the gap sits deep in episodes on stairs/climbs/stones/rough/boxes; a planner on the same model does not help [M]. We have not shown the
    model error *causes* the decline rather than following it [I].
-4. **Making the model honest about falls is not enough.** R1 matched survival (.968/.947) and stopped dipping, yet success is ~0.68 because the policy
+4. **Making the model honest about falls is not enough.** R1 matched survival in aggregate (.968/.947; late-episode optimism on stones/climb_up/stairs_up remains) and stopped dipping, yet success is ~0.68 because the policy
    times out; progress optimism (2.86x) is what remains [M]. This also matches the hierarchy's reward-optimism gap [M].
 5. **What the policy reads matters more than most training tricks:** exact-state input reaches 0.81-0.82; latent 0.745; decoded-state 0.50; a model that
    decodes its own state for the policy was *worse* than the latent. Why is unknown [M, H].
@@ -309,7 +307,7 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
   and prefer asking the user. Some result files therefore overlap (`jepa_round2_p2_*`, `jepa_round2_d1_*` and the combined `jepa_round2_p2_r1_d1_*`).
 - **A cron poll prompt is stale.** The user's scheduled "Poll the live machines" prompt still names sb-6f0b, job 7808 and the 2026-12-10 plan. It exists only in the
   user's Claude session; the correct targets are in section 4.
-- **Unrecorded / lost:** original D1/R1/B1 on sb-6f0b; `jpw.diagnose` numbers for B1; per-tile imag/real reward split by quantity (never computed); T2/S model diagnostics;
+- **Unrecorded / lost:** original D1/R1/B1 on sb-6f0b; `jpw.diagnose` numbers for B1 (job 7872 pending); per-tile imag/real reward split by quantity (never computed); T2/S model diagnostics;
   baseline held-out evals; seed replication of anything.
 - **Repo audit 2026-12-13:** see section 14.
 - **Memory notes** (the Claude auto-memory directory, not in the repo) cover cluster quirks, the reward-clip finding, poll format, the live sandbox and the second-seed rule.
@@ -318,8 +316,8 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 ## 10. What to do next (ranked; details in `roadmap_2026-12-13.md`)
 
-0. **Housekeeping first:** check job 7872; when B1's held-out + diagnosis finish, record B1 and R1's diagnosis in `docs/results/`, delete weak checkpoints
-   (R1 and B1 on AMD) with explicit approval or the standing rule, commit.
+0. **Housekeeping first:** check job 7872; when B1's held-out + diagnosis finish, append them to `docs/results/jepa_R1_B1_amd_2026-12-13.txt` (R1 is already recorded), delete weak checkpoints
+   (R1 and B1 on AMD) per the standing rule, commit.
 1. **Gap check, no GPU:** split R1's (and the control's) imagined/real reward gap by tile and by quantity (decoded linvel, integrated position, reward terms). Hypothesis [H]:
    the model predicts forward progress while the real robot is blocked at a step edge on stairs_up/climb_up/stones.
 2. **R2a pessimistic reward** [H]: imagined reward = min(analytic reward, symexp(learned reward head)). The reward head regresses the *real* reward
@@ -380,5 +378,5 @@ README updated (code map, current practice, stale `ckpt_0010000` paths, "frozen"
 Left as is, deliberately: `tools/sb_up.sh`, `sb_poll.sh`, `sb_watch.py`, `sb_sumr.py`, `log_diag.py` (legacy but harmless, they hard-code old sandbox paths);
 `slurm/train.sbatch`, `eval.sbatch`, `eval_types.sbatch` (still valid generic launchers); the exploration flags in `jpw/config.py` that the user later excluded
 (`ac.plan_*` MPPI, `ac.cut_eta`, `wm.foot_feat`) and `jpw/diagnose.py`'s foot_feat crash (not fixed); the overlapping `docs/results/jepa_round2_*` files from two sessions.
-Not in the repo and therefore not auditable: laptop papers folder, the AMD run directories (28 GB of old dip-era runs in `/mnt/data/rayaang/jpw_dg`), the HF repo contents,
-and the Claude auto-memory notes (outside the repo).
+Deleted at the user's request on 2026-12-13: the 28 GB `jpw_dg/runs` on AMD and all HF repo contents (section 4). The user explicitly kept the papers folder on the laptop.
+Not in the repo and therefore not auditable: the papers folder and the Claude auto-memory notes.
