@@ -23,7 +23,7 @@ The baselines have **not been evaluated on held-out terrain** (needs a PPO check
   304 steps), stabilisers (EMA actor, cosine LR decay, element-wise clip, beta2 0.95) fixed falling but not the gait [M].
 - `tiles-long` (2 GPUs, 2048 envs, 20k its): corrected eval 75% @2000, 77% @6000, 46% @10000, 43% @16000; NaN at ~17,200 (guards added).
   The **late-training dip** was reproduced on another GPU/seed [M]. Early evals before commit `415516a` were biased by an eval bug (section 11).
-- Dip investigation (`degradation_investigation.md`): ensemble penalty + latent noise helped early learning but not the dip; per-sample
+- Dip investigation (section "Dip investigation" of `docs/archive/history.md`): ensemble penalty + latent noise helped early learning but not the dip; per-sample
   clip, lr decay, horizon 16, more model updates, replay 300, imag noise all failed or only delayed it. **Curriculum off held the peak in
   the original (non-PODS) agent** (A4 79.7%, C1 84.0% at it 6000; 71/76% at 7500) while 4/4 curriculum-on runs fell to 42-46% at 7500 [M].
 - PODS + clip JEPA (`jepa_pods0.05_seed7/8`): peaks 0.70-0.75 at it 3000 then collapse (0.35/0.29 at it 9000); no-aux-heads/no-EMA arm
