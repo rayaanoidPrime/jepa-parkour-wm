@@ -281,3 +281,11 @@ PERTYPE it=5999 t0=192 (err@32 | survival imagined/real | n): stairs_down=1.98|1
 PERTYPE it=5999 t0=256 (err@32 | survival imagined/real | n): stairs_down=2.09|1.00/1.00|62 stairs_up=2.62|1.00/1.00|57 boxes=1.56|1.00/1.00|64 rough=1.51|1.00/1.00|56 slope_down=1.37|1.00/1.00|81 slope_up=1.75|1.00/1.00|86 flat=1.08|1.00/1.00|86 stones=3.80|1.00/1.00|1 climb_up=1.22|0.97/0.98|45 climb_down=1.04|1.00/1.00|90 gap=1.01|1.00/1.00|85
 IMAGINE it=5999 imag_reward_sum=6.32 real_reward_sum=6.10 imag/real=1.04 survival imagined=0.967 real=0.944
 Run stopped: jepa_ladder_D2_decodedonly_jepaloss_seed8 (6k) stopped at user's request ~it 0 (replaced by the 12k seed-8 run jepa_ladder_D2_decodedonly_jepaloss_12k_seed8, launched 2026-12-13 ~17:10 on sb-48a7 with HF sync).
+
+=== decoder_check on D2 seed 7 ckpt_final (tools/decoder_check.py, held-out terrain seeds 1/2, 256 envs, deterministic actor, 2026-12-13) ===
+seed 1: DECODE rms (nominal units) linvel=0.31 gyro=0.35 angvel=0.40 gravity=0.28 jpos=0.44 jvel=0.27 force=0.22 feet_vel=0.23 feet_z=8.91 feet_rel=0.25 | ACTION rms diff 0.0503
+seed 2: DECODE rms (nominal units) linvel=0.31 gyro=0.35 angvel=0.41 gravity=0.28 jpos=0.44 jvel=0.27 force=0.22 feet_vel=0.23 feet_z=8.78 feet_rel=0.25 | ACTION rms diff 0.0501
+per tile (seed 1) feet_z / action_rms: stairs_down 23.02/.070 stairs_up 6.09/.058 boxes 2.43/.046 rough 1.46/.038 slope_down 10.59/.047 slope_up 3.24/.046
+  flat 0.80/.032 stones 5.43/.081 climb_up 6.93/.079 climb_down 0.82/.030 gap 3.17/.033 (seed 2 within a few % of these)
+Reading: every decoded group except feet_z is within 0.2-0.5 of its nominal error; feet_z = ABSOLUTE world foot height (nominal 0.01 m) is off by ~9 cm
+(22 cm on stairs_down): it is not observable from the base-relative heightmap. -> arm D2F (wm.feet_z_weight=0, ac.mask_feet_z=true).
