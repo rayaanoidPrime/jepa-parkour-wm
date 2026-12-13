@@ -353,4 +353,7 @@ PPO ppo_curriculumon_4500it_seed0 ckpt_final:
  seed0 .8945 | stairs_down 1.00 stairs_up .99 boxes 1.00 rough .98 slopes/flat 1.00 stones .05 climb_up .93 climb_down 1.00 gap .81
  seed1 .8926 | stairs_down .99 stairs_up .99 boxes .99 rough .98 slopes/flat 1.00 stones .02 climb_up .89 climb_down 1.00 gap .88
  seed2 .9014 | stairs_down .99 stairs_up .98 boxes 1.00 rough 1.00 slopes/flat 1.00 stones .08 climb_up .93 climb_down 1.00 gap .86
-mimic: running
+mimic mimic_eta0.05_6k_seed0 ckpt_final (job 7883 COMPLETED, 21:54 elapsed):
+ seed0 .7783 | stairs_down .82 stairs_up .74 boxes .84 rough .72 slopes/flat 1.00 stones 0 climb_up .52 climb_down .88 gap .94
+ seed1 .7734 | stairs_down .80 stairs_up .68 boxes .85 rough .71 slopes/flat 1.00 stones .02 climb_up .51 climb_down .88 gap .96
+ seed2 .7832 | stairs_down .74 stairs_up .73 boxes .87 rough .78 slope_down .99 slope_up/flat 1.00 stones 0 climb_up .56 climb_down .88 gap .99

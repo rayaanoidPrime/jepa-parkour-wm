@@ -244,8 +244,9 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
   `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` (since ~17:10, D2 + `train.seed=8 train.iters=12000`: D2's second seed and the longer run; in-run curve
   peaked .856/.857 at it 5500/6000, then COLLAPSED (.588 by it 11500). **Recorded: `ckpt_best` (it 6000) held-out .8535/.8467 (mean .850) = best JEPA number;
   `ckpt_final` .549/.541** (tilt .37, imag/real reward 2.24): the late dip is back on long runs, so keep the best checkpoint / stop near 6k.
-  Running: `jepa_ladder_D2T_decodedonly_tileboost_seed7` (since ~20:15; .316 .630 .729 .709 .812 .829 .785 .796 by it 4000). **Finished and recorded:** D2F (held-out .708), D2R (.760), D2-12k.
-  **AMD job 7883 (RUNNING since 23:05):** PPO held-out at 1,024 eps DONE: seed 0 .8945, seeds 1/2 .8926/.9014 (mean **.897 = the real bar**); mimic in progress.
+  **D2T FINISHED** (.316 .630 .729 .709 .812 .829 .785 .796 .776 .764 .809); eval chain running (held-out seeds 1/2 of ckpt_best (it 3000) and ckpt_final, diagnose both; `/marimo/eval_D2T.sh`).
+  **Running: D2H** `jepa_ladder_D2H_decodedonly_finehm_seed7` (`ac.fine_hm`, commit `8ebabbd`; policy-only 19 x 9 terrain patch at 5 cm), with HF sync. **Finished and recorded:** D2F (.708), D2R (.760), D2-12k.
+  **AMD job 7883 COMPLETED:** held-out at 1,024 eps: PPO .897 (seed 0 .8945), mimic .778 (seed 0 .778). Standing: PPO .897 > D2-12k best .850 > D2 .783 ~ mimic .778 > control .745. AMD: nothing queued.
   Job 7879 (D2T + evals) was cancelled when D2T moved to the sandbox; 7882 (same evals on 2 GPUs) cancelled for 7883. Next: D2H (finer policy-only heightmap; not coded, propose design). A 6k seed-8 run
   was started and stopped at the user's request a few minutes in (`runs/jepa_ladder_D2_decodedonly_jepaloss_seed8`, near-empty, can be ignored). Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
   (built fresh; jax 0.12.1, mujoco 3.3.7), runs `/marimo/runs`, logs `/marimo/logs`. `/marimo/jpw-repo` and `/marimo/ve5` on this sandbox are broken root-owned

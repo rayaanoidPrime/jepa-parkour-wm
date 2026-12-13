@@ -13,7 +13,8 @@ Single seeds unless stated; 256-episode evals are +-10-15 points, 1,024-episode 
 Both our baselines are single seeds on 256 episodes (+-10-15 points); treat PPO 0.82-0.87 and mimic 0.79-0.86 as a statistical tie.
 **Re-measured at 1,024 episodes (AMD job 7883, `jpw.eval` with `load_any`, 2026-12-13) [M]:**
 - PPO `ckpt_final`: training terrain (seed 0) **.8945**; held-out seed 1 **.8926**, seed 2 **.9014** (held-out mean **.897**). Per tile held-out: stairs_down .99, stairs_up .98-.99, boxes .99-1.00, rough .98-1.00, slopes/flat 1.00, climb_down 1.00, climb_up .89-.93, gap .86-.88, stones .02-.08. **This is the real bar: ~.90, not .870.**
-- mimic: pending (same job).
+- mimic `ckpt_final` (it 6000): training terrain (seed 0) **.7783**; held-out seed 1 **.7734**, seed 2 **.7832** (held-out mean **.778**). Per tile held-out: stairs_down .74-.80, stairs_up .68-.73, boxes .85-.87, rough .71-.78, climb_up .51-.56, climb_down .88, gap .96-.99, stones 0-.02, slopes/flat 1.00.
+- **Standing at 1,024 episodes, held-out:** PPO .897 > **D2-12k best ckpt .850** > D2 seed 7 .783 ~ mimic .778 > control .745.
 
 
 ## 2. The JEPA experiments, in order (all one seed unless stated; run names are the real ones)
