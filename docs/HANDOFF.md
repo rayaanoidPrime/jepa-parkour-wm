@@ -239,19 +239,20 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 ## 9. Current state, uncertainties, and a warning
 
-- **Nothing of ours is running (poll 2026-12-13 ~16:00).** All round-2 runs are finished and recorded: AMD job 7808 (N1+P1) COMPLETED 2026-12-12, P1 ran
-  without a crash; job 7816 (R1+B1) COMPLETED; job 7823 (an `amd_eval` I did not submit) COMPLETED. **Queued (PENDING, Priority; all 8 GPUs of node `iisc`
-  held by other users at the poll):** job 7872 = B1 held-out eval + diagnosis (`logs/heldout_jepa_control_failurebank25_seed7.log`, `logs/diag_..._seed7.log`);
-  job 7873 = **D2-eval** (`slurm/amd_eval_decoded.sbatch` on L3 `ckpt_best`: exact-state vs `ac.decoded_only` input, held-out seeds 1/2, log
-  `logs/heldout_decoded_jepa_ladder_L3_stateinput_fulljepa_seed7_ckpt_best.log`), behind 7872 (QOS: one running job per user). No molab sandbox is live:
-  sb-1de7 unreachable, sb-6f0b and older gone; the user pastes URL + token for a new one.
+- **Running (2026-12-13 ~16:30): D2 `jepa_ladder_D2_decodedonly_jepaloss_seed7` on molab sandbox `sb-48a782282cbb3f82`** (6k its, seed 7, `tools/arms_ladder.py D2`),
+  with `tools/sync_to_hf.py` uploading its log and checkpoints to `rayaanoidpr/jpw-runs` every 600 s. Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
+  (built fresh; jax 0.12.1, mujoco 3.3.7), runs `/marimo/runs`, logs `/marimo/logs`. `/marimo/jpw-repo` and `/marimo/ve5` on this sandbox are broken root-owned
+  leftovers (no .git, no python): do not use them. HF token placed at `/marimo/.hf_token` (mode 600) with the user's approval for this sandbox; remove it when done.
+- **AMD: nothing queued.** Jobs 7872 (B1 held-out eval) and 7873 (D2-eval on L3 `ckpt_best`) were cancelled at the user's request on 2026-12-13 before they
+  started (node full). So B1's held-out numbers and the no-training L3 exact-vs-decoded test are still **not measured**; their checkpoints are only on AMD
+  (`runs/jepa_control_failurebank25_seed7`, `runs/jepa_ladder_L3_stateinput_fulljepa_seed7`). The D2 run tests the same question directly. Round 2 finished
+  earlier: job 7808 (N1+P1, P1 ran without a crash), 7816 (R1+B1), 7823 all COMPLETED.
 - **Another agent session is active.** Evidence: on 2026-12-12 someone launched `jepa_control_decodedinput_seed7` on sb-1de7 (with an HF sync) that I did not,
   wrote `heldout_P2.log`/`heldout_D1.log` and deleted P2's checkpoints, submitted AMD job 7823, and pushed result commits `9e1162d` and `1a0ce23` (P2, D1) before my own push.
   Same git author. It may be the user running a second terminal. Before any destructive action or push: `git fetch && git log HEAD..origin/main`, `ls` run dirs,
   and prefer asking the user. Some raw result sections therefore overlap (P2 and D1 appear twice in `raw_4_*`).
-- **Poll prompt replaced 2026-12-13.** The stale cron poll (sb-6f0b, job 7808, the 2026-12-10 plan) was deleted; a new session-only cron (minutes 17 and 47
-  of every hour) polls AMD jobs 7872/7873, tells the poller to read this section first, and asks the user before launching D2. It dies with the Claude
-  session; a new session must recreate it if wanted.
+- **Poll prompt replaced 2026-12-13 (twice).** The stale cron poll (sb-6f0b, job 7808) is gone; the current session-only cron (minutes 17 and 47) polls D2 on
+  sb-48a7 through a local wrapper script that holds the sandbox token outside the repo, and only glances at AMD. It dies with the Claude session.
 - **Policy-input finding (2026-12-13, [M] from code):** the encoder reads the full 176-d observation *including the 123-d noise-free privileged block*
   (`models.py` `ObsEncoder`, `go1_state.py` layout), so the "latent" control is not a non-privileged policy: it has the same information as L1/L2's exact
   state except the aux-only foot positions. L3 and the control differ only in policy input. Hypothesis [H]: the 7-8 point gap is the latent
@@ -269,8 +270,8 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 0. **Housekeeping first:** check job 7872; when B1's held-out + diagnosis finish, append them to `docs/results/raw_4_control_era_2026-12-11_to_13.txt` and `docs/RESULTS.md` (R1 is already recorded), delete weak checkpoints
    (R1 and B1 on AMD) per the standing rule, commit.
-0b. **D2 (top priority, recommended 2026-12-13):** read job 7873. If L3 with decoded input is close to its exact-input score (~0.79), ask the user to launch the D2
-   6k run (`python tools/arms_ladder.py D2`; expected ~L2's 0.82, above mimic). Then put R2b/R2a (below) on top of D2 instead of R1: the gap to PPO is mainly
+0b. **D2 (top priority, RUNNING on sb-48a7 since 2026-12-13):** when it finishes, held-out eval + diagnosis; compare with L2 (0.822) and the control (0.745).
+   Expected ~L2's 0.82, above mimic. (The planned no-training L3 test, job 7873, was cancelled; the D2 run answers the same question.) Then put R2b/R2a (below) on top of D2 instead of R1: the gap to PPO is mainly
    stairs_up (L2 .69-.74 vs PPO 1.00) and climb_up (.65 vs .82), the step-edge "blocked but imagined moving" case. If decoded input drops sharply, the decoder
    readout is lossy: work on decoder accuracy (e.g. feet_z/feet_rel, which only `aux` holds) before D2. Also cheap and decisive: a 1,024-episode held-out PPO
    eval (needs a PPO loader in `jpw.eval`): PPO's 0.870 is 256 episodes, one seed, and an identical-recipe run gave 0.818, so the real bar may be ~0.82-0.87.
