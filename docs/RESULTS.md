@@ -63,6 +63,13 @@ stones .72 vs .30 at 192, stairs_up .76 vs .61 at 192), `feet_z` the worst-predi
 
 | **`jepa_ladder_D2_decodedonly_jepaloss_seed7` D2** (sb-48a7) | L2 settings + `ac.decoded_only`: policy reads decode(encode(obs)) (no exact state), not the latent | .345 .605 .716 .720 .762 .724 .774 .768 .742 .762 **.789** (last-3 .764) | **.780/.785 (mean .783)** | **best non-exact-state JEPA agent**: +3.8 over the control, -3.9 vs L2; seed 8 + 12k run follow |
 
+| `jepa_ladder_D2F_decodedonly_nofeetz_seed7` D2F (sb-48a7) | D2 + absolute foot height dropped (`wm.feet_z_weight=0 ac.mask_feet_z=true`) | .104 .602 .687 .734 **.791** .779 .748 .744 .760 .687 .663 (last-3 .703) | .719/.698 (mean .708) | **worse than D2** (-7.5): stairs_up .23 (D2 .75), boxes .65, rough .62; climb_up .50 (D2 .39) better; tilt .15-.18 |
+
+**D2F diagnosis:** imag/real reward 1.26 (D2 1.04), survival imagined .939 vs real .852 (D2 .967/.944): removing the absolute foot height made the model *more*
+optimistic about falls at obstacles (t0=64 stairs_up .46/.20, climb_up .65/.31, stairs_down .88/.57) and the gradient tail heavier (p99.9/median 1239 vs 549).
+Reading [H]: absolute foot height, though badly decoded (9 cm RMS), still carried terrain-relative information the model used (e.g. a stair's height change
+as the foot rises), and/or one seed. Not pursued further without a second seed.
+
 **D2 held-out per tile (seeds 1/2):** stairs_down .80/.82 stairs_up .71/.79 boxes .89/.82 rough .85/.78 slopes/flat .99-1.00 stones .03/.03 climb_up .38/.40
 climb_down .93/.95 gap .89/.93; ENDEDBY tilt .09/.08 belly .15/.15, timeouts 78%. Against the control (held-out): stairs_up +.29 (.46 -> .75), rough +.07, boxes +.01;
 climb_up unchanged (.38 -> .39) and now the largest gap to PPO (.82). Against L2: similar on stairs_up/rough/boxes, but climb_up .39 vs .65.
