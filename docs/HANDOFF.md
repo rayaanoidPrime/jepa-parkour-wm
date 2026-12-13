@@ -241,12 +241,12 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 - **D2 seed 7 FINISHED (held-out .780/.785, best non-exact-state agent; RESULTS 2.2).** **Running on molab sandbox `sb-48a782282cbb3f82`** (3 runs = the
   GPU's limit at mem fraction 0.3; each with `tools/sync_to_hf.py` to `rayaanoidpr/jpw-runs` every 600 s; D2 seed 7's ckpts and log are there too):
-  `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` (since ~17:10, D2 + `train.seed=8 train.iters=12000`: D2's second seed and the longer run);
-  `jepa_ladder_D2R_decodedonly_fallaware_seed7` (since ~17:25, D2 + R1's fall-aware flags + `wm.cont_coef=1`); `jepa_ladder_D2F_decodedonly_nofeetz_seed7`
-  (since ~17:50, D2 with absolute foot height dropped from decoder loss and policy input, from the decoder check).
-  **AMD job 7879 (PENDING since ~18:30, `slurm/amd_arm_plus_evals.sbatch`):** D2T (`tools/arms_ladder.py D2T`, fixed tile boost) on GPU 0 + 1,024-episode evals of
-  the PPO and mimic baselines on terrain seeds 0/1/2 on GPU 1 (`jpw.eval` now loads PPO checkpoints, `load_any`; verified on AMD). If a sandbox slot frees first,
-  D2T moves there and 7879 is replaced by an evals-only job (`ARM=` empty). Next after that: the finer policy-only heightmap arm D2H (not coded; propose design). A 6k seed-8 run
+  `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` (since ~17:10, D2 + `train.seed=8 train.iters=12000`: D2's second seed and the longer run; in-run curve
+  peaked .856/.857 at it 5500/6000, last-3 at 6k .838, then slid to .70 by it 10000: the late dip is back on a long run; evaluate `ckpt_best` (it 6000) too);
+  `jepa_ladder_D2T_decodedonly_tileboost_seed7` (since ~20:15). **Finished:** D2F (held-out .708, worse than D2; RESULTS 2.2) and D2R (curve peaked .796 at it
+  3000, ended .717; held-out eval + diagnosis chain running).
+  **AMD job 7883 (PENDING):** evals only, 1 GPU: PPO and mimic baselines at 1,024 episodes on terrain seeds 0/1/2 (`jpw.eval` loads PPO checkpoints via `load_any`).
+  Job 7879 (D2T + evals) was cancelled when D2T moved to the sandbox; 7882 (same evals on 2 GPUs) cancelled for 7883. Next: D2H (finer policy-only heightmap; not coded, propose design). A 6k seed-8 run
   was started and stopped at the user's request a few minutes in (`runs/jepa_ladder_D2_decodedonly_jepaloss_seed8`, near-empty, can be ignored). Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
   (built fresh; jax 0.12.1, mujoco 3.3.7), runs `/marimo/runs`, logs `/marimo/logs`. `/marimo/jpw-repo` and `/marimo/ve5` on this sandbox are broken root-owned
   leftovers (no .git, no python): do not use them. HF token placed at `/marimo/.hf_token` (mode 600) with the user's approval for this sandbox; remove it when done.
