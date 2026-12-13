@@ -7,7 +7,7 @@
 #SBATCH --job-name=jepa_arm_ev
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --gres=gpu:2
+#SBATCH --gres=gpu:2   # with ARM empty, the eval still runs on HIP device 1
 #SBATCH --cpus-per-task=48
 #SBATCH --mem=200G
 #SBATCH --time=24:00:00
@@ -18,9 +18,11 @@ mkdir -p logs runs
 source "$HOME/venvs/jpw/bin/activate"
 export XLA_FLAGS="--xla_gpu_enable_command_buffer= --xla_gpu_enable_triton_gemm=false"
 export XLA_PYTHON_CLIENT_MEM_FRACTION=0.3 MUJOCO_GL=disable WANDB_MODE=disabled PYTHONPATH="$PWD"
-NAME=$(python -c "import sys; sys.path.insert(0,'tools'); import arms_ladder as a; print(a.name('${ARM}'))")
-ARGS=$(python tools/arms_ladder.py "${ARM}")
-HIP_VISIBLE_DEVICES=0 python -u -m jpw.train $ARGS train.out_dir=runs > "logs/${NAME}.log" 2>&1 &
+if [ -n "${ARM:-}" ]; then   # ARM empty: evaluations only
+  NAME=$(python -c "import sys; sys.path.insert(0,'tools'); import arms_ladder as a; print(a.name('${ARM}'))")
+  ARGS=$(python tools/arms_ladder.py "${ARM}")
+  HIP_VISIBLE_DEVICES=0 python -u -m jpw.train $ARGS train.out_dir=runs > "logs/${NAME}.log" 2>&1 &
+fi
 (
   for C in ${CKPTS}; do
     TAG="$(basename "$(dirname "$C")")"
