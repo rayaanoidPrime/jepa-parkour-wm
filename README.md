@@ -8,7 +8,7 @@ gaps) with a success-guided curriculum. It follows Terrain-Grounded Imagination 
 learns by backpropagating through the learned world model (trained jointly, not frozen). The stack is JAX + MuJoCo MJX (MuJoCo Playground) on AMD
 MI300X under ROCm (bare-metal virtualenv, no container), Slurm for jobs, Weights & Biases for tracking.
 
-`docs/findings.md` is the log of what was tried and measured. Code for setups that were removed from this tree
+`docs/RESULTS.md` has every measured number and `docs/archive/findings.md` is the chronological research log. Code for setups that were removed from this tree
 (corridor parkour env, deployable student actor, rollout export, nabla-Mimic experiments) is at git tag `pre-cleanup`.
 
 ## Method

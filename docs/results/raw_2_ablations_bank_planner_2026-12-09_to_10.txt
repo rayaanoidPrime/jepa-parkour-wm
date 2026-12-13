@@ -1,0 +1,137 @@
+RAW RESULTS, concatenated 2026-12-13 from separate files (each section keeps its original file name). Consolidated tables: docs/RESULTS.md.
+
+
+========================================================================================================================
+=== FILE: jepa_component_ablations_amd_2026-12-09.txt
+========================================================================================================================
+JEPA component ablations, first seed (seed 7), AMD job 7619, 2026-12-09. Success = within 0.5 m at time limit, 1024 eval episodes.
+Common: bounded PODS actor update (eta 0.05, 4 steps, cot_clip 3), ens4, unc 1, latent_noise 0.02, pred_horizon 8, env.curriculum=false, 10k its.
+
+jepa_pods0.05_noauxheads_noema_seed7  (wm.reward_coef=0 wm.cont_coef=0 wm.target_ema=0)
+  it 1000..9000: 0.469 0.701 0.799 0.740 0.750 0.740 0.688 0.648 0.435   (peak 0.799 at 3000, latent_std ~0.99 throughout)
+  Verdict: slow slide from it 4000, then a drop at 9000. Same dip as earlier arms; NOT a fix. No second seed.
+
+jepa_pods0.05_nojepaloss_novicreg_seed7  (wm.jepa_coef=0 wm.var_coef=0 wm.cov_coef=0)
+  it 1000..6000: 0.415 0.016 0.119 0.113 0.064 0.106 ; latent_std 0.68 (partial collapse). Stopped by hand at it ~6000.
+  Verdict: removing JEPA loss and VICReg together is not viable.
+
+jepa_pods0.05_noema_only_seed7  (wm.target_ema=0, heads kept)
+  it 1000, 2000: 0.139 0.534. CANCELLED at it ~4000 (an srun --overlap step inside job 7619 died when the batch script's `wait`
+  returned after the other run finished). Needs a standalone rerun.
+
+Note: eval noise at 1024 episodes is about +-2-3 points, so the 0.799 -> 0.688 -> 0.435 fall is real.
+
+
+========================================================================================================================
+=== FILE: jepa_donew5_nojepaloss_molab_2026-12-09.txt
+========================================================================================================================
+JEPA first-seed arms on molab sandbox sb-ca6c (RTX PRO 6000), seed 7, 2026-12-09. 1024 eval episodes.
+Common: bounded PODS actor update (eta 0.05, 4 steps, cot_clip 3), ens4, unc 1, latent_noise 0.02, pred_horizon 8, env.curriculum=false, 10k its.
+
+jepa_pods0.05_done5_seed7  (wm.done_weight=5: windows containing a fall weighted 1+5)
+  it 1000..9000: 0.094 0.690 0.488 0.659 0.622 0.749 0.524 0.448 0.560   (peak 0.749 at 6000; finished, ckpt_final saved)
+  Verdict: dips right after the peak (0.749 -> 0.448..0.560). Not a fix. No second seed.
+
+jepa_pods0.05_nojepaloss_seed7  (wm.jepa_coef=0: latent trained only by state/reward/contact heads + VICReg)
+  it 1000..6000: 0.015 0.306 0.400 0.348 0.033 0.001   (stopped by hand at it ~6000)
+  Verdict: slow learner, then collapses. Together with the AMD nojepaloss+novicreg arm, the JEPA loss looks necessary.
+
+Note: an earlier launch of these two crashed at start-up (both processes cloned the Go1 assets at the same moment); a stray second-seed
+process was killed. Both were relaunched from scratch and the numbers above are from the relaunch.
+
+
+========================================================================================================================
+=== FILE: jepa_done5_pertile_diag_2026-12-09.txt
+========================================================================================================================
+jpw.diagnose --late on done5 checkpoints (jepa_pods0.05_done5_seed7), per tile type, windows of 300 steps starting at t0 steps into an episode.
+Format: err@32 | survival imagined/real | n windows.  (Only the deepest informative window, t0=128, and the overall IMAGINE line shown.)
+
+it 6000 (peak 0.749)   t0=128: stairs_down 2.44|0.96/0.88|78  stairs_up 3.17|0.94/0.70|54  stones 3.63|0.57/0.33|15  climb_up 1.97|0.95/0.81|69
+                       overall: imag/real reward 1.19, survival imagined 0.977 real 0.945
+it 9000 (dipped 0.56)  t0=128: stairs_down 3.43|0.87/0.43|35  stairs_up 2.77|0.90/0.60|58  stones 3.43|0.70/0.43|37  climb_up 2.47|0.86/0.78|64
+                       overall: imag/real reward 2.04, survival imagined 0.965 real 0.921
+
+Reading: at the dip the model's imagined survival on stairs_down deep in an episode is 0.87 against 0.43 real (0.96/0.88 at the peak), while the
+32-step state error barely moves (2.4 -> 3.4, same range as other tiles). The optimism about falls grows exactly on the tiles whose real success
+collapses, with flat average error: consistent with the model no longer representing falls there. Imagined reward / real reward doubles (1.19 -> 2.04).
+Does not by itself separate "forgot falls the FIFO dropped" from "never learned them"; jepa_pods0.05_failurebank0.25_seed7 tests the first.
+
+
+========================================================================================================================
+=== FILE: jepa_failurebank_molab_2026-12-09.txt
+========================================================================================================================
+jepa_pods0.05_failurebank0.25_seed7 (molab sb-ca6c, first seed, 1024-episode evals, +-2-3 pts)
+wm.bank_frac=0.25 wm.bank_per_type=2048: persistent per-terrain reservoir of fall windows
+  it:       1000  2000  3000  4000  5000  6000  7000
+  success:  0.469 0.739 0.581 0.730 0.717 0.607 0.376
+Verdict: dips (0.739 -> 0.376 at it 7000). Fails the >=0.66 gate; no second seed.
+The bank alone does not fix the dip, so "FIFO forgets falls" is at most part of the cause.
+
+jepa_pods0.05_mppi16_realtd_seed7 (planner + real-data critic TD, no bank)
+  it 4000-8000: 0.638 0.522 0.606 0.562 0.610. Flat, no dip, no gain.
+done5 per-tile diag, ckpt 9000: stairs_down survival 0.87 imagined / 0.43 real, stairs_up 0.90 / 0.60 (t0=128).
+Next: bank0.25_realtd launched (jw11), then criticens5, tgicut.
+
+
+========================================================================================================================
+=== FILE: jepa_bank_arms_molab_sb0955_2026-12-10.txt
+========================================================================================================================
+New sandbox sb-09559209 (jax 0.12.1, mujoco 3.3.7, playground 0.0.5). First seeds, 1024-episode evals (+-2-3 pts). All arms include wm.bank_frac=0.25.
+  it:                       1000   2000   3000   4000   5000
+  bank0.25_realtd           0.009  0.362  0.473  0.281  0.039   -> collapsed, stopped at it ~5100
+  bank0.25_criticens5       0.557  0.607  0.539  0.123  -      -> collapsed, stopped at it ~4300
+  bank0.25_tdmpc2like       0.151  0.347  0.564  0.530  0.094  -> collapsed at it 5000, stopped (planner+realtd+critic ens+learned cont)
+(reference, old sandbox: failurebank0.25 alone 0.469 0.739 0.581 0.730 0.717 0.607 0.376 at it 1000..7000)
+Reading: neither real-data TD (coef 1) nor a 5-critic min ensemble prevents the dip on top of the bank; both fell earlier (it 4000-5000)
+than the bank alone (it 7000). Remaining untested on the bank: tdmpc2like (combined), tgicut (stopped early for GPU room), learnedcont.
+
+Still running when written: bank0.25_learnedcont (it1000 0.362), bank0.25_tgicut (it1000 0.112).
+Pattern: every bank arm so far (bank alone, +realtd, +criticens5, +tdmpc2like) peaks at it 2000-3000 and collapses between it 4000 and 7000;
+none of the combinations moved the collapse later than the bank alone (it 7000). The cause is not just the critic or the replay mix.
+
+bank0.25_learnedcont (fall-weighted continue loss + learned continue head in imagination): 0.362 0.600 0.505 0.700 0.543 0.611 0.500 (it 1000..7000)
+  -> 0.20 below peak at it 7000, fails the second-seed gate; stopped at it ~7100.
+bank0.25_tgicut (foot patches + gradient cut at unsupported touchdowns): 0.112 0.147 0.188 0.113 (it 1000..4000) -> not learning, stopped at it ~4300.
+Part 1 so far: every flat-action bank arm (bank alone, realtd, criticens5, tdmpc2like, learnedcont, tgicut) dips or fails.
+Puppeteer hierarchy (hier_bank0.25_seed7): 0.623 0.695 (it 1000, 2000), still running.
+
+
+========================================================================================================================
+=== FILE: jepa_molab_sb-ca6c_partial_2026-12-09.txt
+========================================================================================================================
+Runs on molab sandbox sb-ca6c (RTX PRO 6000), all seed 7, 10k its planned, 1024 eval episodes. The sandbox stopped answering for a few minutes (~8 h after it was created) and then came back with the runs intact:
+this was a temporary outage, NOT a reclaim (an earlier version of this note wrongly called the runs lost). Numbers below are the latest seen.
+
+jepa_pods0.05_hardwindows0.5_seed7  (wm.hard_frac=0.5, FIFO fall-window oversampling)
+  it 1000..9000: 0.436 0.648 0.722 0.028 0.418 0.106 0.247 0.036 0.074      -> collapse at 4000, never recovered. FAILED.
+
+jepa_pods0.05_failurebank0.25_seed7  (wm.bank_frac=0.25, wm.bank_per_type=2048: persistent per-terrain reservoir of fall windows, code in e92447b)
+  it 1000..3000: 0.469 0.739 0.581                                           -> still running at the time of writing.
+
+jepa_pods0.05_mppi16_realtd_seed7  (ac.plan_samples=16 plan_horizon=3 plan_iters=1 plan_elites=4, ac.real_td_coef=1, code in 2972c6f)
+  it 1000..4000: 0.101 0.602 0.502 0.638                                     -> still running at the time of writing.
+
+AMD (still running): jepa_pods0.05_noema_only_seed7 it 1000..3000: 0.172 0.560 0.683 (shared node, very slow).
+
+
+========================================================================================================================
+=== FILE: jepa_mppi_diagnostic_2026-12-09.txt
+========================================================================================================================
+Eval-time MPPI planner on done5 checkpoints (jepa_pods0.05_done5_seed7, seed 7), molab sb-ca6c, 256 episodes each (+-5 pts noise).
+Planner: ac.plan_samples=32 plan_horizon=4 plan_iters=2 plan_elites=6 (sample 0 = the pure actor prior), scored by the model's imagined
+return (analytic reward - unc penalty, critic bootstrap). Question: does closed-loop planning through the same model/critic recover the
+post-dip policy (=> the actor is the culprit) or not (=> the model / value heads are)?
+
+ckpt it 6000 (peak)   actor 0.734   MPPI 0.711
+  stairs_down .78->.96  stairs_up .43->.26  boxes .92->.88  rough .75->.71  slope_down 1.0->1.0  slope_up .92->.96
+  flat 1->1  stones 0->0  climb_up .43->.14  climb_down .82->1.0  gap .86->.86
+ckpt it 9000 (dipped) actor 0.598   MPPI 0.578
+  stairs_down .04->.04  stairs_up .13->.00  boxes .88->.76  rough .62->.62  slope_down .75->.71  slope_up .96->1.0
+  flat 1->1  stones 0->0  climb_up .25->.29  climb_down 1.0->1.0  gap .93->.93
+
+Reading: planning with the same model + critic does NOT recover the dipped checkpoint (0.578 vs 0.598) and does not help at the peak
+(0.711 vs 0.734). The dip is concentrated on stairs_down (0.78 -> 0.04) and the planner leaves it at 0.04: the model/value heads still
+rate those states as fine. So the fault is in what the model + critic believe, not (only) in the actor's exploitation of them.
+Planner changes are mixed per tile: better going down (stairs_down, climb_down at the peak), worse going up (stairs_up, climb_up).
+
+Not a fix by itself. Next: jepa_pods0.05_mppi16_realtd_seed7 trains with planner collection + critic TD on real replay returns.

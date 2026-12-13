@@ -1,0 +1,249 @@
+RAW RESULTS, concatenated 2026-12-13 from separate files (each section keeps its original file name). Consolidated tables: docs/RESULTS.md.
+
+
+========================================================================================================================
+=== FILE: jepa_x1_x2_ladder_control_molab_sb-db76_2026-12-11.txt
+========================================================================================================================
+JEPA first-seed arms (seed 7, 6k iterations, 1024-episode evals every 500 its, +-2-3 pts, training terrain, PODS 0.05, clip 3, curriculum off).
+Machines: molab RTX PRO 6000 (X1, X2 on sb-feb98a7f; control, L1, L2 on sb-db7645e5), AMD job 7715 (L3). Code: e9ed952 (X1, X2, control), 1aebffa (ladder).
+Logs are in the private HF repo rayaanoidpr/jpw-runs; X1 and X2 checkpoints deleted (weak), logs kept.
+
+it:                                              500   1000  1500  2000  2500  3000  3500  4000  4500  5000  5500
+X1  jepa_horizon16matched_seed7                  .000  .005  .042  .069  .181  .004  .000  .104  .005  .022  .036   weak, no learning
+X2  jepa_decoder_stopgrad_seed7                  .005  .046  .007  .026  .177  .101  .105  .307  .397  .000  .000   collapsed to 0 at it 5000
+C   jepa_base_control_6k_seed7 (full JEPA)       .000  .062  .534  .695  .727  .561  .466  .677  .688  .709  .764   (still running when written)
+L1  jepa_ladder_L1_stateinput_decoderonly_seed7  .190  .361  .646  .782  .744  .781  .812  .635  .825  .768  .794   finished
+L2  jepa_ladder_L2_stateinput_jepaloss_seed7     .161  .517  .681  .727  .748  .769  .778  .790  .802  .768  .819   finished
+L3  jepa_ladder_L3_stateinput_fulljepa_seed7     .041  .512  .579  .731  .781  .776  .797  .791  .771              (AMD) KILLED at it ~4600 of 6000: job 7715 ended when the PPO run finished
+
+Ladder (tools/arms_ladder.py): actor/critic read the exact-state vector (ac.state_input=true, as agent=mimic does) instead of the latent.
+L1 = latent WM trained by the state decoder + contact heads only (no JEPA loss, no VICReg, no aux heads, no ensemble);
+L2 = L1 + EMA-target JEPA loss + VICReg; L3 = L2 + ensemble penalty, latent noise, reward/continue heads; control = L3 with the latent as policy input.
+No eval was scheduled at it 6000 (ckpt_final is written); last-3 means over it 4500/5000/5500: L1 0.796, L2 0.796, control 0.720.
+
+Baselines re-measured on AMD (256-episode evals, seed 0):
+  mimic_eta0.05_6k_seed0  500:.172 1000:.645 1500:.666 2000:.666 2500:.728 3000:.698 3500:.698 4000:.723 4500:.746 5000:.764 5500:.796  (finished)
+  ppo_curriculumon_4500it_seed0  1250:.449 1500:.602 1750:.652 2000:.730 2250:.770 2500:.832 2750:.820 3000:.812 3250:.824 3500:.840 3750:.852 4000:.863 4250:.871
+  FINAL (it 4500, 256 eps): success 0.870 return 175.1; stairs_down 1.00 stairs_up 1.00 boxes .99 rough .98 slope_down 1.00 slope_up 1.00 flat 1.00 stones .01 climb_up .82 climb_down 1.00 gap .93
+  NOTE: PPO is 0.870, higher than the 0.818 of the earlier P3 run; the remaining gap to a perfect score is almost all stones (0.01).
+
+Reading: the base control matches the old JEPA runs (0.69 at it 2000), so the code did not regress; X1 and X2 failed because of their own factors.
+State-input policies (L1, L2) reach the mimic/PPO range (0.79-0.83) with no collapse inside 6k its; the latent-input control is lower and noisier.
+Caveats: single seeds; training terrain, not held-out; earlier JEPA collapses began after it 7000, past this window.
+
+L3 note: the AMD allocation (job 7715) ended when the PPO background process finished, which terminated the L3 srun step at it ~4600. Checkpoints (best at it 3500 = 0.797, latest) are in ~/jpw_baselines/runs/jepa_ladder_L3_stateinput_fulljepa_seed7 on the AMD cluster. Evidence from 4500 its is enough for the ladder question: L3 tracks L1/L2 (0.77-0.80).
+
+HELD-OUT terrain evaluation (jpw.eval, ckpt_final = end of training, 1024 episodes, deterministic EMA actor, env.terrain_seed=1 and 2; training used 0). molab sb-db7645e5.
+                 seed1  seed2   mean | per tile (seed1/seed2): stairs_down stairs_up boxes rough slope_down slope_up flat stones climb_up climb_down gap
+control (latent) .747   .742    .745 |  .89/.85  .48/.44  .84/.85  .66/.73  1.00/1.00  .90/.88  1.00/1.00  .10/.05  .37/.38  .99/.98  .90/.91
+L1               .805   .818    .811 |  .93/.97  .64/.66  .86/.87  .81/.84  1.00/1.00  1.00/1.00 1.00/1.00  .03/.02  .60/.61  .94/.95  .96/1.00
+L2               .824   .820    .822 |  .95/.92  .69/.74  .87/.89  .88/.85  1.00/1.00  .98/1.00  1.00/1.00  .02/.01  .65/.66  1.00/.95  .95/.91
+Reading: held-out numbers match the training-terrain evals (no overfit to the training terrain); L2 0.822 and L1 0.811 beat the latent-input control by 7-8 points.
+Weak tiles for the state-input arms: stones ~0.02, climb_up ~0.65, stairs_up ~0.70. PPO (train terrain, 256 eps): stones .01, climb_up .82, stairs_up 1.00 -> the state-input
+JEPA arms trail PPO mainly on stairs_up and climb_up, not on stones (both fail stones). PPO/mimic were NOT evaluated on held-out terrain (their checkpoints are on AMD; jpw.eval does not read the PPO checkpoint format).
+
+
+========================================================================================================================
+=== FILE: jepa_control_terrain_arms_molab_sb-6f0b_2026-12-11.txt
+========================================================================================================================
+Terrain-aware / fix arms on the base JEPA control (latent policy input, full world model), molab sb-6f0bf62e6a9821ce
+Seed 7, 6k iterations, 2048 envs, PODS eta 0.05 clip 3, 1024-episode evals every 500 its, code 60a151f.
+Control reference (jepa_base_control_6k_seed7): training-terrain last eval 0.764; held-out (terrain seeds 1,2) 0.747 / 0.742, mean 0.745.
+Baselines (AMD, training terrain, 256 eps): PPO 0.870, mimic 0.796 (last eval, it 5500).
+
+== Training-terrain eval curves (success by iteration)
+T1 jepa_control_curriculum_on_seed7 (env.curriculum=true)
+  500:0.003 1000:0.312 1500:0.361 2000:0.503 2500:0.597 3000:0.518 3500:0.556 4000:0.312 4500:0.628 5000:0.705 5500:0.699
+T2 jepa_control_footpatch5_seed7 (wm.foot_feat=5 wm.foot_res=0.05)
+  500:0.000 1000:0.017 1500:0.028 2000:0.058 2500:0.149 3000:0.055 3500:0.036 4000:0.050 4500:0.102 5000:0.214 5500:0.237
+S  jepa_control_allfixes_seed7 (decoded-state policy input + learned continue (fall x10) + risk head (coef 1, pos weight 3, penalty 0.5)
+   + foot patches 5x5 + edge penalty 0.05 + curriculum + failure bank 25%)
+  500:0.000 1000:0.000 1500:0.073 2000:0.182 2500:0.222 3000:0.258 3500:0.287 4000:0.232 4500:0.272 5000:0.247 5500:0.219
+No errors in any training log; all three wrote ckpt_final.
+
+== Held-out evaluation (ckpt_final, 1024 episodes, terrain seeds 1 / 2)
+        success        stairs_down stairs_up boxes  rough  slope_dn slope_up flat  stones climb_up climb_dn gap
+T1      .700 / .697    .62/.61     .48/.44   .82/.81 .74/.76 .99/1.00 .98/.99  1.00  .01/.00 .29/.32   .74/.78  .90/.84
+T2      .259 / .245    .00/.00     .00/.00   .23/.22 .29/.27 .15/.11  .05/.05  .90/.91 .00/.00 .11/.10  .47/.47  .61/.53
+S       .092 / .086    .00/.00     .00/.00   .19/.15 .06/.05 .02/.01  .04/.04  .29/.24 .00/.01 .02/.02  .18/.19  .19/.23
+control .747 / .742    .89/.85     .48/.44   .84/.85 .66/.73 -         -        -     .10/.05 .37/.38   -        -     (control per-tile from the earlier held-out table)
+
+== Per-tile diagnosis (jpw.diagnose --late, 1024 episodes, training terrain, ckpt_final it 5999)
+T1: success .671/.686 (mean .678); TYPES stairs_down .54 stairs_up .45 boxes .74 rough .77 slope_down .99 slope_up 1.00 flat 1.00 stones .02 climb_up .35 climb_down .81 gap .88
+    ENDEDBY tilt .114 belly .216 fell 0 left_tile .014; LEVELS L0 .92 -> L9 .38
+    MODEL err@1 1.376 err@8 1.955 err@32 2.335; IMAGINE survival imagined .964 vs real .903, imag/real reward 1.19
+    PERTYPE survival imagined/real: optimism is largest where real episodes end: t0=64 stairs_down .98/.68, stairs_up .82/.49, stones .61/.28, climb_up .73/.51; t0=32 stones .91/.56, boxes .96/.77, rough .92/.77
+S:  (diagnose crashed after the first lines: "model_diag supports foot_feat == 0 only"; EVAL/TYPES/ENDEDBY/LEVELS lines exist)
+    ENDEDBY tilt .556 belly .077 (tilt terminations dominate), LEVELS L0 .26 -> L9 .04 (fails even on the easiest level)
+T2: same crash. ENDEDBY tilt .340 belly .172, LEVELS L0 .63 -> L9 .08
+S and T2 per-tile model diagnostics are missing because jpw/diagnose.py model_diag only supports foot_feat == 0.
+
+== Reading (single seeds)
+- Only curriculum (T1) helps in the middle of training (0.31 at it 1000 vs 0.06 for the control) but it ends below the control: held-out .698 vs .745.
+- Foot patches alone (T2) are much worse than the control at 6k (.25) and still rising at the end (.237 at 5500, .214 at 5000); flat is the only tile above 0.9.
+- The stack (S) is the worst: .09 held-out (flat only .29); tilt terminations are 56% of episodes. Combining the fixes did not add up. The cause is not isolated:
+  candidates are the risk penalty (0.5), the edge penalty (0.05), the decoded-state input, or the foot patches (T2 is also weak). S's risk head itself was calibrated
+  (predicted fall prob .015 vs observed rate .010 in its last training log line).
+- No arm reaches the 0.74 "does well" threshold on held-out terrain; no second seeds. None beats the control (.745), PPO (.870) or mimic (.796).
+- Hypothesis for T2/S (untested): the foot-patch input changes the dynamics' input dimension and the policy sees a harder-to-learn model for the first thousands of iterations; it may need more than 6k iterations.
+
+
+========================================================================================================================
+=== FILE: jepa_control_pertile_diag_2026-12-11.txt
+========================================================================================================================
+jpw.diagnose --late on jepa_base_control_6k_seed7 ckpt_final (it 5999; latent policy input, full JEPA world model; training terrain), 2x1024-episode eval + model windows. molab sb-6f0bf62e6a9821ce.
+EVAL    success mean=0.727   TYPES: stairs_down .82 stairs_up .46 boxes .83 rough .71 slope_down 1.00 slope_up .91 flat 1.00 stones .02 climb_up .41 climb_down .97 gap .94
+ENDEDBY tilt=0.114 belly=0.169 fell=0.000 left_tile=0.002 base_done=0.005   (failures are tilt / belly terminations, ~28% of episodes; no stalling)
+LEVELS  L0 .91 L1 .89 L2 .85 L3 .79 L4 .79 L5 .68 L6 .67 L7 .62 L8 .57 L9 .49
+MODEL   err@1 1.33  err@8 1.87  err@32 2.17 (nominal-error units);  err@32 by group: feet_z 3.63 (worst) angvel 2.83 jpos 2.40 gyro 2.38 jvel 2.34 linvel 1.72 gravity 1.40 feet_vel 1.37 force 1.32 feet_rel 1.05
+IMAGINE overall: imagined survival 0.978 vs real 0.960; imagined/real reward 1.17 (mild optimism overall)
+PERTYPE survival imagined/real (windows starting t0 steps into an episode, 32 steps):
+  t0=0..64: every tile 0.93-0.99 / 0.83-1.00 (rough t0=64: .93/.83)  -> real policy does not fall early
+  t0=128:   climb_up .92/.71  boxes .95/.81  rough .99/.84  stairs_down .98/.87  stones .94/.88  stairs_up .99/.99
+  t0=192:   stones .72/.30  stairs_up .76/.61  gap .95/.90  stairs_down .98/.95
+  t0=256:   stairs_up .89/.77
+  err@32 by tile (t0=0): stairs_down 3.2 climb_up 3.1 rough 3.0 slope_down 3.0 stones 2.6 gap 2.6 | flat 2.1 slope_up 2.1 boxes 2.2 stairs_up 2.3; deeper in episode stones 3.3-4.0, stairs_up 3.2-3.4
+GRADTAIL gt32 |dR/dz0| p99.9/median = 190 (gt8: 77): heavy-tailed imagined gradients (the per-sample cotangent clip, ac.cot_clip=3, is on)
+Reading: the model is optimistic about falls on exactly the tiles / late-episode points where real episodes terminate (climb_up .92 vs .71 at t0=128, stones .72 vs .30 at t0=192,
+stairs_up .76 vs .61 at t0=192), and its worst state error is the foot height (feet_z 3.6). Real failures are belly/tilt terminations (body hits the obstacle), 28% of episodes.
+
+
+========================================================================================================================
+=== FILE: jepa_round2_amd_priostart_imagnoise_2026-12-12.txt
+========================================================================================================================
+Round-2 single-factor arms on the base JEPA control, AMD cluster job 7808 (one GPU each), code 53918f8 (ac.start_prio) -- control = latent policy input, full world model.
+Seed 7, 6k iterations, 2048 envs, 1024-episode evals every 500 its. Held-out/diagnosis from AMD job 7810 (jpw.eval terrain seeds 1,2; jpw.diagnose --late).
+Control reference: training last eval 0.764, held-out 0.747/0.742 (mean 0.745).
+
+P1 jepa_control_priostart_seed7 (ac.start_prio=4 ac.start_prio_temp=1.0: imagination start states drawn 4x oversampled, kept by Gumbel top-k on -z-scored critic value)
+  500:0.251 1000:0.421 1500:0.283 2000:0.569 2500:0.639 3000:0.705 3500:0.546 4000:0.692 4500:0.638 5000:0.636 5500:0.588
+  held-out (ckpt_final): .701 / .690 (mean .696)
+    stairs_down .70/.69  stairs_up .44/.33  boxes .82/.82  rough .64/.63  slope_dn 1.00/1.00  slope_up .99/.99  flat .99/1.00  stones .05/.06  climb_up .32/.39  climb_dn .83/.77  gap .82/.79
+  diagnosis (training terrain): success .681/.646 (mean .664); ENDEDBY tilt .190 belly .171; LEVELS L0 .91 -> L9 .37; MODEL err@1 1.461 err@8 1.834 err@32 2.278;
+    IMAGINE survival imagined .966 vs real .941, imag/real reward 1.44; TYPES stairs_down .71 stairs_up .31 boxes .78 rough .64 stones .01 climb_up .33 climb_dn .82 gap .80
+N1 jepa_control_imagnoise02_seed7 (ac.imag_std=0.2: action noise in imagination only)
+  500:0.000 1000:0.356 1500:0.340 2000:0.342 2500:0.482 3000:0.591 3500:0.311 4000:0.140 4500:0.104 5000:0.051 5500:0.067
+  held-out (ckpt_final): .052 / .049; episodes last ~67 steps (control ~309); only climb_down (.31/.33) and slope_down (.14/.15) above 0.1
+  diagnosis: success .053/.049; ENDEDBY tilt .860 belly .190; LEVELS ~0 on every level; MODEL err@32 2.589;
+    IMAGINE survival imagined .886 vs REAL .486 (the model is wildly optimistic about the collapsed policy)
+
+Reading (single seeds): neither beats the control. P1 peaked at .705 (it 3000) and ends .59-.70; its weak tiles match the control's (stairs_up .33-.44, climb_up .32-.39, stones .05).
+N1 collapsed after it 3000 (0.591 -> 0.067): imagination noise 0.2 did not stop, and may have accelerated, the late collapse; the imagined survival (.886) vs real (.486) shows the
+model's optimism on the collapsed policy. Both checkpoints deleted (weak arms; logs kept). No second seeds.
+
+
+========================================================================================================================
+=== FILE: jepa_round2_p2_r1_d1_2026-12-12.txt
+========================================================================================================================
+Round-2 single-factor arms on the control JEPA agent (latent policy input, full world model, curriculum off), seed 7, 6k its,
+1024-episode evals every 500 its. Control for reference: training last eval 0.764, held-out (terrain seeds 1,2) 0.745 (0.747 / 0.742).
+PPO 0.870, mimic 0.796 (training terrain, 256 eps). One seed per arm; none reaches the 0.74 bar, so no second seeds.
+
+P2  jepa_control_startdraw_rolloutcap_seed7   (molab sb-1de7..., fixed P1: ac.start_draw=8 ac.rollout_cap=10 ac.cot_clip=0; commit fd9669a)
+  curve: 500:0.109 1000:0.218 1500:0.451 2000:0.438 2500:0.324 3000:0.454 3500:0.479 4000:0.442 4500:0.565 5000:0.517 5500:0.600
+  held-out: seed1 0.409 / seed2 0.425 (mean 0.417); an independent run of the same ckpt in /marimo/logs/heldout_P2.log gave 0.413 / 0.411
+  per-tile (held-out, seeds 1/2): stairs_up .05/.04  climb_up .11/.13  stones .01/.00  rough .22/.19  boxes .31/.35  gap .29/.17
+  ENDEDBY (training terrain, it 5999): tilt .413 belly .267. model_diag could not run (ckpt deleted by another process mid-run).
+  Smoke test: start_tab moved from ones to a smooth profile, lowest-value quantiles ~2.5x the median (paper: up to 2.5x).
+  Verdict: failed (0.417 << control 0.745; also below P1's 0.696). Not the full paper method (no model-ranked resets). Ckpts deleted.
+
+R1  jepa_control_riskhead_learnedcont_seed7   (AMD job 7816, rerun: ac.learned_cont wm.cont_fall_weight=10 wm.risk_loss_coef=1 ac.risk_penalty=0.5)
+  curve: 500:0.225 1000:0.170 1500:0.649 2000:0.579 2500:0.655 3000:0.643 3500:0.706 4000:0.680 4500:0.664 5000:0.662 5500:0.694
+  held-out: seed1 0.685 / seed2 0.691 (mean 0.688). jpw.diagnose --late NOT yet run.
+  Verdict: no late dip, but ~6 points below the control (0.745); no gain. The original sandbox R1 (sb-6f0b, unreachable) was 0.694 at it 4000.
+
+D1  jepa_control_decodedinput_seed7   (molab sb-1de7..., ac.decoded_input=true; launched by another process, not by the session that wrote this)
+  curve: 500:0.007 1000:0.379 1500:0.293 2000:0.617 2500:0.641 3000:0.619 3500:0.655 4000:0.642 4500:0.516 5000:0.545 5500:0.408
+  held-out: seed1 0.505 / seed2 0.494 (mean 0.499)
+  diagnosis (training terrain, ckpt_final it 5999): success 0.461; ENDEDBY tilt .374 belly .238
+  per-tile: stairs_down .42 stairs_up .10 boxes .55 rough .29 slope_down .80 slope_up .81 flat .90 stones .01 climb_up .31 climb_down .60 gap .38
+  model: err@1 1.60 err@8 2.33 err@32 2.93; imagined vs real survival over 32 steps 0.929 / 0.653; imag/real reward 2.43 (control: 1.17)
+  Verdict: collapsed late (0.64 at it 4000 -> 0.41 at 5500), held-out 0.499 << control 0.745. The model is far more optimistic than the control's. Ckpts deleted.
+
+
+========================================================================================================================
+=== FILE: jepa_round2_p2_startdraw_rolloutcap_molab_sb-1de7_2026-12-12.txt
+========================================================================================================================
+P2 = jepa_control_startdraw_rolloutcap_seed7: the control JEPA agent (latent policy input, full world model, curriculum off) plus the
+faithful "Trust What Repeats" (arXiv 2611.27648, preprint) pieces: ac.start_draw=8 (8x candidate starts ranked into 32 critic-value
+quantiles, running gradient-norm table, draw rate limited to [1/30, 30] of the median entry, rollouts weighted 1/q in the actor gradient
+and critic loss) and ac.rollout_cap=10 (per-rollout gradient cap at 10x the batch median) with ac.cot_clip=0.
+Code: commits fd9669a, 517f174. Seed 7, 6k iterations, 1024-episode evals every 500, molab sandbox sb-1de7dba41e0eebc2. Single seed.
+Differences from the paper: Gumbel top-k draw (inclusion probabilities only approximate the 1/q weights); model-ranked resets NOT built.
+
+Training-terrain eval curve (success by iteration):
+500: 0.109  1000: 0.218  1500: 0.451  2000: 0.438  2500: 0.324  3000: 0.454  3500: 0.479  4000: 0.442  4500: 0.565  5000: 0.517  5500: 0.600
+Last-3 mean 0.561. Control reference: 0.764 last eval, held-out 0.745.
+
+Held-out (terrain seeds 1 / 2, 1024 episodes, ckpt_final): 0.413 / 0.411 (mean 0.412)
+  per tile seed 1: stairs_down .31 stairs_up .05 boxes .31 rough .22 slope_down .89 slope_up .84 flat .87 stones .01 climb_up .11 climb_down .48 gap .29
+  per tile seed 2: stairs_down .22 stairs_up .04 boxes .35 rough .19 slope_down .95 slope_up .85 flat .94 stones .00 climb_up .13 climb_down .49 gap .17
+
+jpw.diagnose --late (training terrain, it 5999): success 0.372 [0.358, 0.385]; ENDEDBY tilt .404 belly .271 left_tile .005 base_done .016.
+  imagined vs real survival over a 32-step window: 0.954 / 0.903 overall; late in the episode stairs_up 0.71/0.34 (t0=192), stairs_down 0.95/0.76,
+  boxes 0.88/0.59; rough 0.91/0.68 (t0=32). Imagined/real reward 2.84x (control 1.17x).
+
+Verdict: WORSE than the control (held-out 0.412 vs 0.745). The paper's cap + start draw did not help this task; the model is more optimistic
+(reward 2.84x vs 1.17x) and tilt/belly terminations are 67% of episodes. No second seed. Not separated: cap vs draw (applied together, as in the paper).
+Checkpoints deleted (sandbox + HF repo), log kept.
+
+
+========================================================================================================================
+=== FILE: jepa_round2_d1_decodedinput_molab_sb-1de7_2026-12-12.txt
+========================================================================================================================
+D1 = jepa_control_decodedinput_seed7: the control JEPA agent (latent policy input, full world model, curriculum off) plus ac.decoded_input=true:
+the actor and critic read [latent, the world model's decoded physical state, previous action, contact probabilities] plus the goal/terrain
+features (deployable: no privileged state). Code 3ee35bd. Seed 7, 6k iterations, 1024-episode evals every 500, molab sb-1de7dba41e0eebc2
+(rerun; the first D1 run on sb-6f0b... was lost with the sandbox). Single seed.
+
+Training-terrain eval curve (success by iteration):
+500: 0.007  1000: 0.379  1500: 0.293  2000: 0.617  2500: 0.641  3000: 0.619  3500: 0.655  4000: 0.642  4500: 0.516  5000: 0.545  5500: 0.408
+Last-3 mean 0.490; peak 0.655. Control reference: 0.764 last eval, held-out 0.745.
+
+Held-out (terrain seeds 1 / 2, 1024 episodes, ckpt_final): 0.486 / 0.499 (mean 0.493)
+  per tile seed 1: stairs_down .42 stairs_up .14 boxes .57 rough .39 slope_down .75 slope_up .78 flat .85 stones .01 climb_up .27 climb_down .55 gap .51
+  per tile seed 2: stairs_down .41 stairs_up .12 boxes .56 rough .37 slope_down .83 slope_up .81 flat .88 stones .00 climb_up .33 climb_down .58 gap .49
+
+jpw.diagnose --late (training terrain, it 5999): success 0.472 [0.468, 0.477]; ENDEDBY tilt .345 belly .246 left_tile .006 base_done .006.
+  Imagined vs real survival (whole-episode window, t0=32): overall 0.932 / 0.660; stairs_up 0.77/0.18, stones 0.84/0.15, climb_up 0.91/0.20,
+  rough 0.76/0.29. Imagined/real reward 2.53x (control 1.17x). State prediction error at 32 steps 3.8-4.7 (control: lower).
+
+Verdict: WORSE than the control (held-out 0.493 vs 0.745) and it declined late (0.655 at it 3500 -> 0.408 at it 5500), the late-dip pattern.
+Feeding the policy the model's own decoded state did not recover the L1/L2 (exact-state) gap; the decoded state is only as good as the model,
+and the model is optimistic exactly where the policy goes. No second seed. Checkpoints deleted (sandbox + HF repo), log kept.
+
+
+========================================================================================================================
+=== FILE: jepa_R1_B1_amd_2026-12-13.txt
+========================================================================================================================
+R1 (jepa_control_riskhead_learnedcont_seed7) and B1 (jepa_control_failurebank25_seed7), AMD reruns (job 7816, 5 h 23 min), 2026-12-13
+Both: control JEPA agent (latent policy input), seed 7, 6k its, one factor each. 1,024-episode evals. Raw logs on the cluster: ~/jpw_baselines/logs.
+
+R1 = ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5
+In-run curve (training terrain), it: success
+  500 .225  1000 .170  1500 .649  2000 .579  2500 .655  3000 .643  3500 .706 (peak)  4000 .680  4500 .664  5000 .662  5500 .694
+Held-out (log heldout_jepa_control_riskhead_learnedcont_seed7.log), terrain seeds 1 / 2:  0.676 / 0.673   (an earlier poll read 0.685 / 0.691 from a different log; this log is authoritative)
+  timeout_frac 0.702 / 0.686 (episodes that neither succeed nor terminate early)
+  seed 1 TYPES: stairs_down .54 stairs_up .47 boxes .71 rough .53 slope_down 1.00 slope_up .93 flat 1.00 stones .03 climb_up .32 climb_down .90 gap .91
+  seed 2 TYPES: stairs_down .57 stairs_up .41 boxes .71 rough .58 slope_down 1.00 slope_up .95 flat 1.00 stones .01 climb_up .28 climb_down .90 gap .89
+  LEVELS (seed 1): L0 .90 L1 .92 L2 .88 L3 .65 L4 .64 L5 .65 L6 .59 L7 .59 L8 .48 L9 .41
+Control for comparison: held-out .747 / .742; R1 is ~6 points below it.
+
+R1 diagnosis (jpw.diagnose --late, ckpt_final, it 5999, training terrain):
+  EVAL success [.674, .680] mean .677
+  TYPES stairs_down .62 stairs_up .51 boxes .75 rough .57 slope_down 1.00 slope_up .94 flat 1.00 stones .00 climb_up .36 climb_down .90 gap .92
+  ENDEDBY tilt .193 belly .143 fell 0 left_tile .003 base_done .018  (=> ~65-70% of episodes time out alive)
+  LEVELS L0 .91 L1 .90 L2 .83 L3 .77 L4 .70 L5 .65 L6 .61 L7 .53 L8 .47 L9 .37
+  MODEL err@1 1.498  err@8 1.959  err@32 2.175   unc@1 .069 unc@32 .067
+  GRADTAIL (|dR/dz0|): gt8 median .387 p99 10.3 p99.9 28.3 max 70.3 (p99.9/median 73);  gt32 median .516 p99 14.5 p99.9 71 max 331 (p99.9/median 138)
+  IMAGINE imag_reward_sum 4.46, real_reward_sum 1.56, imag/real = 2.86;  survival imagined .968, real .947 (aggregate)
+  PERTYPE survival imagined/real (windows started t0 steps into the episode; n = windows):
+    t0=128: stairs_down .95/.91 (75)  stairs_up .98/.91 (80)  boxes .96/.88 (75)  rough .92/.78 (49)  stones .96/.97 (93)  climb_up .98/.97 (98)  climb_down .96/.91 (87)  gap .96/.94 (100)
+    t0=192: stairs_down .89/.78 (51)  stairs_up .90/.73 (44)  boxes .94/.84 (57)  rough .99/.97 (37)  stones .72/.37 (60)  climb_up .83/.60 (58)  climb_down .98/.96 (69)  gap .97/.95 (78)
+  NOTE (correction to earlier summaries): R1's survival is calibrated only in the AGGREGATE. Late in the episode the model is still optimistic on
+  the weak tiles (t0=192: stones .72 vs .37, climb_up .83 vs .60, stairs_up .90 vs .73), so the learned continue head did not fully remove
+  fall optimism; it reduced the overall gap and removed the late collapse of the run. The 2.86x reward gap is unchanged in direction.
+
+B1 = wm.bank_frac=0.25 wm.bank_per_type=2048
+In-run curve: 500 .004  1000 .095  1500 .398  2000 .601  2500 .664  3000 .356  3500 .612  4000 .622  4500 .577  5000 .592  5500 .686 (last)
+Finished (job 7816), ckpt_final saved. Held-out eval and diagnosis NOT available: AMD job 7872 was PENDING (reason: Priority) at the last check.

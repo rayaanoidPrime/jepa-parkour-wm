@@ -1,0 +1,69 @@
+# RESULTS - every number we have (consolidated 2026-12-13)
+
+Single seeds unless stated; 256-episode evals are +-10-15 points, 1,024-episode +-2-3. Evidence tags: [M] measured, [L] read in a paper. Context, rules and interpretation: `docs/HANDOFF.md`. Raw logs (verbatim, by era): `docs/results/raw_1_*.txt` (dip era 2026-12-05..08), `raw_2_*` (ablations, failure bank, planner 12-09..10), `raw_3_*` (baselines, hierarchy), `raw_4_*` (control era 12-11..13). Evals before commit `415516a` were biased low (HANDOFF section 11).
+
+## 1. Baselines (the bars to beat)
+
+| Agent | Success | Notes |
+|---|---|---|
+| PPO, curriculum on (`ppo_curriculumon_4500it_seed0`, 4,500 its, 221M steps) | **0.870** at it 4500 (256 eps, training terrain, seed 0). An earlier identical-recipe run P3: 0.818 | per tile (P3): stairs_down .98 stairs_up .96 boxes .99 rough 1.00 slopes/flat 1.00 climb_down 1.00 climb_up .71 gap .48 **stones .02**. Re-measured run: climb_up .82, stones .01. PPO needs ~1,500-2,200 its before it learns at all; 1,500-it runs scored 0. Curriculum off: 0 after 73.7M steps. |
+| mimic eta 0.05 (`mimic_eta0.05_6k_seed0` re-measured; R2 original 0.79-0.86 through 12k its) | **0.796** at it 5500 (no it-6000 eval) | original R2 per tile: flat/slopes 1.0, climb_down .99, stairs_up .97, gap .96, rough .96, boxes .94, stairs_down .86, climb_up .78, **stones .04**. eta 0.1 runs ended 0.69 (R4), eta 0.2 plateaus lower. R1 (eta 0.1) showed exploitation (imag surv .966 vs real .887 at it 11000); R2 did not (.989/.988) [M]. |
+| TGI (ETH, ANYmal-D; their task, not ours) | 91.0% (Newton) / 81.6% (PhysX) vs PPO 81.2 / 76.4 after 30k its, 5.6 h | [L] numbers read by an agent; includes a success-guided curriculum that tracks ~80% success on the curriculum's own terrain (not a fixed benchmark). Uses a physical-state model + exact terrain lookups, Muon, policy EMA. Ablation: no terrain features -> 15.8% vs 86.5%. |
+
+Both our baselines are single seeds on 256 episodes (+-10-15 points); treat PPO 0.82-0.87 and mimic 0.79-0.86 as a statistical tie.
+The baselines have **not been evaluated on held-out terrain** (needs a PPO checkpoint loader; mimic loads via `checkpoint.load`).
+
+
+## 2. The JEPA experiments, in order (all one seed unless stated; run names are the real ones)
+
+### 2.1 Early history (2026-11 .. 12-07; details in `findings.md`)
+- Root cause of the first failures: Playground's Go1 reward is clipped at 0 (0 on 99.7% of steps for an untrained policy) -> unclipped
+  reward; the alive bonus then dominated (policy stood still). Goal-reaching AME2 reward with no bonus and a -500/s termination
+  penalty fixed that [M, findings 1-2, 10]. Decoder heads + analytic reward beat learned reward heads (mean flat-terrain survival 874 vs
+  304 steps), stabilisers (EMA actor, cosine LR decay, element-wise clip, beta2 0.95) fixed falling but not the gait [M].
+- `tiles-long` (2 GPUs, 2048 envs, 20k its): corrected eval 75% @2000, 77% @6000, 46% @10000, 43% @16000; NaN at ~17,200 (guards added).
+  The **late-training dip** was reproduced on another GPU/seed [M]. Early evals before commit `415516a` were biased by an eval bug (section 11).
+- Dip investigation (`degradation_investigation.md`): ensemble penalty + latent noise helped early learning but not the dip; per-sample
+  clip, lr decay, horizon 16, more model updates, replay 300, imag noise all failed or only delayed it. **Curriculum off held the peak in
+  the original (non-PODS) agent** (A4 79.7%, C1 84.0% at it 6000; 71/76% at 7500) while 4/4 curriculum-on runs fell to 42-46% at 7500 [M].
+- PODS + clip JEPA (`jepa_pods0.05_seed7/8`): peaks 0.70-0.75 at it 3000 then collapse (0.35/0.29 at it 9000); no-aux-heads/no-EMA arm
+  `jepa_pods0.05_noauxheads_noema_seed7` peaked **0.799 at it 3000** (the best JEPA number ever) then 0.435 at it 9000; E4 (curriculum off) 0.734
+  best, 0.617 at 7500; `phys_coef=5` collapsed to 0.08; replay 500 collapsed; no-JEPA-loss+no-VICReg partially collapsed latents (0.1 success) [M].
+- Failure bank (`wm.bank_frac=0.25`): 0.739 at it 2000 -> 0.376 at it 7000; with real-data TD, 5-critic min, TD-MPC2-style planner stack,
+  learned continue or TGI cut every variant dipped or failed to learn [M]. An eval-time MPPI planner did **not** recover the dipped
+  checkpoint (0.578 vs actor 0.598) [M] -> the model/value beliefs, not only the actor, are at fault.
+- Per-tile late diagnosis (done5 ckpt 6000 vs 9000, stairs_down imagined/real survival at t0=128: .96/.88 -> .87/.43) [M]: the model is
+  optimistic about falls on exactly the tiles whose real success collapses.
+- Hierarchy (Puppeteer-style, `hier_bank0.25_seed7`; JEPA commands a frozen PPO velocity tracker): peak 0.695, 0.587 at it 9000, seed 8 0.70-0.725
+  to it 5000 then the sandbox died. The *fall* optimism was absent but imagined reward stayed ~1.0 while real fell 0.38 -> 0.17 (6.2x gap)
+  [M, aggregate only]. The tracker is blind to pits (stones 0.97 fall rate at 0.6 m/s), which caps the hierarchy [M].
+
+### 2.2 The 2026-12-11..13 rounds (the user's current goal), **latent policy input unless noted**
+Reference **control** `jepa_base_control_6k_seed7`: held-out **0.747 / 0.742** (mean 0.745), training last eval 0.764; weak tiles (held-out,
+seeds 1/2): stairs_up .48/.44, climb_up .37/.38, rough .66/.73, boxes .84/.85, stones .10/.05 [M]. Its late diagnosis: success .727,
+28% belly/tilt terminations (tilt .114 belly .169), imagined survival late in episodes optimistic (climb_up .92 vs .71 at step 128,
+stones .72 vs .30 at 192, stairs_up .76 vs .61 at 192), `feet_z` the worst-predicted group (err@32 3.63), imagined/real reward 1.17 [M].
+
+| Arm (run name) | One change vs control | In-run curve (success by iteration) | Held-out | Verdict |
+|---|---|---|---|---|
+| `jepa_horizon16matched_seed7` X1 | pred_horizon 16 and imag horizon 16 | 0.000 .005 .042 .069 .181 .004 .000 .104 .005 .022 .036 | - | failed (never learned) |
+| `jepa_decoder_stopgrad_seed7` X2 | decoder on detached latents | .005 .046 .007 .026 .177 .101 .105 .307 **.397** 0 0 | - | failed (collapse to 0) |
+| `jepa_ladder_L1_stateinput_decoderonly_seed7` | exact-state policy input, decoder-only latent | peak .825 | **.811** | privileged input (excluded) |
+| `jepa_ladder_L2_stateinput_jepaloss_seed7` | exact-state input + JEPA loss + VICReg | peak .819 | **.822** | privileged input (excluded) |
+| `jepa_ladder_L3_..._fulljepa_seed7` | exact-state input + full JEPA | .771 @4500, best .797 | - | killed at it ~4600 (job ended); tracked L1/L2 |
+| `jepa_control_curriculum_on_seed7` T1 | env.curriculum=true | .003 .312 .361 .503 .597 .518 .556 .312 .628 **.705** .699 | .700/.697 | best isolated fix, still < control |
+| `jepa_control_footpatch5_seed7` T2 | wm.foot_feat=5 | ends .237 | .259/.245 | failed (not isolated why; diag cannot run on it) |
+| `jepa_control_allfixes_seed7` S | decoded input + risk head + learned cont + foot patches + edge penalty + curriculum + bank | peak .287, ends .219 | .092/.086 | failed (stack interfered; 56% tilt terminations) |
+| `jepa_control_priostart_seed7` P1 | `ac.start_prio=4` (my unfaithful take on Trust-What-Repeats start draw) | .251 .421 .283 .569 .639 .705 .546 .692 .638 .636 .588 | .701/.690 | failed (< control) |
+| `jepa_control_imagnoise02_seed7` N1 | imagination noise 0.2 | peak .591 @3000, ends .067 | .052/.049 | collapsed |
+| `jepa_control_startdraw_rolloutcap_seed7` P2 | faithful start draw with 1/q weights + per-rollout cap 10, `cot_clip=0` | .109 .218 .451 .438 .324 .454 .479 .442 .565 .517 .600 | .409/.425 (indep. .413/.411) | failed; tilt 41%, stairs_up .05, climb_up .11, stones 0 |
+| `jepa_control_riskhead_learnedcont_seed7` R1 (AMD rerun) | learned continue (fall weight 10) + risk head + penalty 0.5 | .225 .170 .649 .579 .655 .643 **.706** .680 .664 .662 .694 | .676/.673 (log) / reported .685/.691 | no dip, ~6 pts < control; fall optimism fixed, progress optimism left |
+| `jepa_control_decodedinput_seed7` D1 (rerun) | latent + decoded state as policy input | .007 .379 .293 .617 .641 .619 .655 .642 .516 .545 **.408** | .505/.494 (other log .493) | collapsed late; imag/real reward 2.43 |
+| `jepa_control_failurebank25_seed7` B1 (AMD rerun) | wm.bank_frac=0.25 | .004 .095 .398 .601 .664 .356 .612 .622 .577 .592 **.686** | **not yet run** (job 7872 pending) | unknown |
+
+(R1 held-out: .676/.673 from the AMD log, recorded with its full diagnosis in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`; an earlier poll's .685/.691 was misread.) The original sandbox-6f0b runs of D1/R1/B1 are lost (last seen 0.602 / 0.694 / 0.723 at it 4500/4000/4500).
+The raw logs are in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`; the table above is the consolidated copy.
+
+**R1 diagnosis (training terrain, ckpt_final; full table in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`):** success .677; ENDEDBY tilt .193 belly .143, **70% timeouts**; per tile stairs_down .62 stairs_up .51
+boxes .75 rough .57 slopes/flat ~1.0 stones .00 climb_up .36 climb_down .90 gap .92; model err@1/8/32 = 1.50/1.96/2.18; imagined survival .968 vs real .947
+(well calibrated) but imagined/real reward 2.86 [M].

@@ -1,7 +1,7 @@
 # Roadmap (2026-12-13)
 
 Current state, results and rules are in `docs/HANDOFF.md`; this file is only the forward plan. It replaces the archived
-`docs/archive/roadmap_2026-12-10.md`.
+the 2026-12-10 roadmap in `docs/archive/history.md`.
 
 ## Goal and bars
 Beat **PPO (0.870, training terrain, 256 eps, one seed)** and **mimic (0.796)** with a policy trained through the JEPA world model whose
@@ -34,7 +34,7 @@ Not budgeted: two-phase "big predictor then distill into a small one" (distillat
 foot patches; imagination noise; prioritised/faithful start draws; soft penetrable obstacles; foot-edge penalty; Muon; mirror loss alone; the hierarchy.
 
 ## Housekeeping before more runs
-1. Check job 7872; record B1 and R1 diagnoses in `docs/results/`; delete R1/B1 weak checkpoints on the cluster (approval or standing rule).
+1. Check job 7872; record B1's diagnosis in `docs/RESULTS.md` and `docs/results/raw_4_*`; delete R1/B1 weak checkpoints on the cluster (approval or standing rule).
 2. Re-run `tests/` (not run since the 2026-12-10..13 code changes).
 3. Fix `jpw/diagnose.py` for `wm.foot_feat>0` checkpoints or drop foot-patch arms.
 4. Baselines: add held-out evals of PPO and mimic (PPO checkpoint loader), and seeds if the user wants a tighter bar.
@@ -42,4 +42,4 @@ foot patches; imagination noise; prioritised/faithful start draws; soft penetrab
 
 ## Phase C (later): RGB-D
 After a win: replace the privileged heightmap by simulated depth in the same env, compare against the heightmap run; reference paper JEPLO (2609.15770, not fully read).
-See `docs/plan_quadruped_rgbd_parkour.md`.
+See `docs/PLAN_RGBD.md`.
