@@ -85,6 +85,31 @@ def lambda_returns(rew, cont, values, gamma, lam):
     return rets
 
 
+def _scale_2d(updates, params=None):
+    """Muon update RMS -> Adam-like RMS (Moonlight: 0.2 * sqrt(max(fan_in, fan_out))), so Adam learning rates carry over."""
+    return jax.tree_util.tree_map(lambda u: u * (0.2 * np.sqrt(max(u.shape))) if u.ndim == 2 else u, updates)
+
+
+def make_opt(t, lr, b2: float = 0.999):
+    """train.optim / train.weight_decay. adam + no decay is exactly optax.adam (old checkpoints resume unchanged).
+    muon: Newton-Schulz-orthogonalised momentum on 2-D weight matrices (Dense kernels), rescaled to Adam's update RMS;
+    Adam on everything else (biases, LayerNorm, conv and vmapped ensemble kernels). weight_decay: decoupled, matrices only."""
+    wd = t.weight_decay
+    if t.optim == "adam" and wd == 0:
+        return optax.adam(lr, b2=b2)
+    mat = lambda p: jax.tree_util.tree_map(lambda x: x.ndim == 2, p)
+    decay = [optax.add_decayed_weights(wd, mask=mat)] if wd > 0 else []
+    if t.optim == "adam":
+        return optax.chain(optax.scale_by_adam(b2=b2), *decay, optax.scale_by_learning_rate(lr))
+    if t.optim != "muon":
+        raise ValueError(f"train.optim must be adam or muon, got {t.optim!r}")
+    from optax import contrib
+    muon = optax.chain(contrib.scale_by_muon(), optax.stateless(_scale_2d), *decay, optax.scale_by_learning_rate(lr))
+    adam = optax.chain(optax.scale_by_adam(b2=b2), optax.scale_by_learning_rate(lr))
+    return optax.multi_transform({"muon": muon, "adam": adam},
+                                 lambda p: jax.tree_util.tree_map(lambda x: "muon" if x.ndim == 2 else "adam", p))
+
+
 class Agent:
     """World model + actor + critic for the Go1Tiles goal task.
 
@@ -146,20 +171,29 @@ class Agent:
         actor_clip = [optax.clip_by_global_norm(a.grad_clip)]
         if a.grad_clip_value > 0:
             actor_clip.append(optax.clip(a.grad_clip_value))
-        self.wm_tx = optax.chain(optax.clip_by_global_norm(w.grad_clip), optax.adam(lr(w.lr, t.wm_updates)))
-        self.actor_tx = optax.chain(*actor_clip, optax.adam(lr(a.actor_lr, t.ac_updates), b2=a.beta2))
+        self.wm_tx = optax.chain(optax.clip_by_global_norm(w.grad_clip), make_opt(t, lr(w.lr, t.wm_updates)))
+        self.actor_tx = optax.chain(*actor_clip, make_opt(t, lr(a.actor_lr, t.ac_updates), b2=a.beta2))
         self.critic_tx = optax.chain(optax.clip_by_global_norm(a.grad_clip),
-                                     optax.adam(lr(a.critic_lr, t.ac_updates)))
+                                     make_opt(t, lr(a.critic_lr, t.ac_updates)))
 
     # ------------------------------------------------------------------ init
+    def _wm_init(self, key):
+        s = self.spec
+        return self.wm.init(key, jnp.zeros((1, s.obs_dim)), jnp.zeros((1, s.act_dim)), jnp.zeros((1, *s.hmap_shape)))
+
+    def shrink_perturb_wm(self, ts: TrainState, key: jax.Array, alpha: float) -> TrainState:
+        """World-model shrink-and-perturb (Ash & Adams 2020; the world-model reset of Qiao et al. 2024, softened):
+        wm <- alpha * wm + (1 - alpha) * fresh init, and a fresh optimiser state. The EMA target encoder is left alone
+        (it follows over its own time scale); the policy input of the decoded-state arms keeps its meaning because the
+        decoder keeps being trained onto the same physical quantities."""
+        fresh = self._wm_init(key)
+        wm = jax.tree_util.tree_map(lambda p, f: alpha * p + (1.0 - alpha) * f, ts.wm, fresh)
+        return ts.replace(wm=wm, wm_opt=self.wm_tx.init(wm))
+
     def init(self, key: jax.Array) -> TrainState:
         k1, k2, k3 = jax.random.split(key, 3)
-        s = self.spec
-        obs = jnp.zeros((1, s.obs_dim))
-        act = jnp.zeros((1, s.act_dim))
-        hmap = jnp.zeros((1, *s.hmap_shape))
         z = jnp.zeros((1, self.pol_dim + self.ext_dim))
-        wm = self.wm.init(k1, obs, act, hmap)
+        wm = self._wm_init(k1)
         actor = self.actor.init(k2, z)
         critic = self.critic.init(k3, z)
         copy = lambda tree: jax.tree_util.tree_map(jnp.copy, tree)  # targets must not alias (donation)

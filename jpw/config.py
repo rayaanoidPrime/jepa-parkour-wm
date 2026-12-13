@@ -63,6 +63,10 @@ class WMCfg:
     hard_frac: float = 0.0         # fraction of each world-model batch drawn from windows that contain or lead up to a fall
     bank_frac: float = 0.0         # fraction of each world-model batch drawn from the persistent per-terrain failure bank (0 = off)
     bank_per_type: int = 2048      # failure windows kept per terrain type (reservoir sampled over the whole run)
+    # reset_every > 0: every this many iterations, shrink-and-perturb the world model (wm <- reset_alpha * wm +
+    # (1 - reset_alpha) * fresh init, fresh optimiser state): restores plasticity (Qiao et al. 2024 reset the world model).
+    reset_every: int = 0
+    reset_alpha: float = 0.8
     hard_lookahead: int = 16       # a window counts as hard if a fall happens within window length + this many steps
     done_weight: float = 0.0      # extra weight (x1+done_weight) on world-model windows that end in a fall (not a time limit)
     lr: float = 3e-4
@@ -197,6 +201,11 @@ class TrainCfg:
     # Cosine learning-rate decay to 0.1x over this many iterations for the world model, actor and critic
     # (TGI: 100k). 0 = constant learning rate.
     lr_decay_iters: int = 0
+    # Optimiser of the world model, actor and critic: adam | muon (Newton-Schulz orthogonalised momentum on 2-D weight
+    # matrices, rescaled to Adam's update RMS so the same learning rates apply; TGI trains with Muon). See agent.make_opt.
+    optim: str = "adam"
+    # Decoupled weight decay on weight matrices (all three networks); counters parameter-norm growth (Lyle et al. 2024).
+    weight_decay: float = 0.0
     # GPUs for data parallelism (see jpw.parallel). 1 = single device, 0 = all visible devices.
     # Batch sizes (wm.batch, ac.batch) and env.num_envs are global and must divide evenly.
     num_devices: int = 1

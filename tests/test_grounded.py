@@ -361,3 +361,41 @@ def test_terrain_field_patch_matches_the_default_heightmap():
     np.testing.assert_allclose(np.asarray(f.heightmap_pose_fn()(pos, yaw)),
                                np.asarray(f.heightmap_pose_fn(tg.HM_X, tg.HM_Y)(pos, yaw)))
     assert f.heightmap_pose_fn(tg.FINE_X, tg.FINE_Y)(pos, yaw).shape == (1, 19, 9)
+
+
+def test_muon_and_weight_decay_optimisers_update_and_adam_default_is_unchanged():
+    import optax
+    from jpw.agent import make_opt
+
+    agent, spec = _agent(_cfg(["train.optim=muon", "train.weight_decay=0.01"]))
+    ts = agent.init(jax.random.PRNGKey(0))
+    b = _buffer(spec)
+    ts2, m = jax.jit(agent.update)(ts, b, jax.random.PRNGKey(1))
+    assert np.isfinite(float(m["ac/actor_loss"]))
+    moved = jax.tree_util.tree_map(lambda a_, b_: float(jnp.abs(a_ - b_).max()), ts.wm, ts2.wm)
+    assert max(jax.tree_util.tree_leaves(moved)) > 0
+    # Muon's 2-D update has Adam-like RMS (~0.2 x lr) after the Moonlight rescale
+    t = _cfg(["train.optim=muon"]).train
+    tx = make_opt(t, 1.0)
+    p = {"w": jnp.ones((64, 32)), "b": jnp.ones((32,))}
+    g = {"w": jax.random.normal(jax.random.PRNGKey(2), (64, 32)), "b": jnp.ones((32,))}
+    u, _ = tx.update(g, tx.init(p), p)
+    rms = float(jnp.sqrt(jnp.mean(u["w"] ** 2)))
+    assert 0.05 < rms < 0.5, rms
+    # default stays plain optax.adam (same state structure as before)
+    t0 = _cfg().train
+    assert jax.tree_util.tree_structure(make_opt(t0, 1e-3).init(p)) == jax.tree_util.tree_structure(optax.adam(1e-3).init(p))
+
+
+def test_world_model_shrink_and_perturb_mixes_with_a_fresh_init():
+    agent, spec = _agent()
+    ts = agent.init(jax.random.PRNGKey(0))
+    ts1 = agent.shrink_perturb_wm(ts, jax.random.PRNGKey(5), 1.0)
+    for a_, b_ in zip(jax.tree_util.tree_leaves(ts.wm), jax.tree_util.tree_leaves(ts1.wm)):
+        np.testing.assert_allclose(np.asarray(a_), np.asarray(b_), rtol=1e-6, atol=1e-7)
+    ts0 = agent.shrink_perturb_wm(ts, jax.random.PRNGKey(5), 0.0)
+    fresh = agent._wm_init(jax.random.PRNGKey(5))
+    for a_, b_ in zip(jax.tree_util.tree_leaves(fresh), jax.tree_util.tree_leaves(ts0.wm)):
+        np.testing.assert_allclose(np.asarray(a_), np.asarray(b_), rtol=1e-6, atol=1e-7)
+    np.testing.assert_allclose(np.asarray(jax.tree_util.tree_leaves(ts0.wm_target)[0]),
+                               np.asarray(jax.tree_util.tree_leaves(ts.wm_target)[0]))

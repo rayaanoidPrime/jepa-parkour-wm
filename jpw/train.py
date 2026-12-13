@@ -120,6 +120,10 @@ def main(argv=None):
         add = jax.jit(replay.add_chunk, donate_argnums=(0,))
         update = jax.jit(agent.update, donate_argnums=(0,))
 
+    if cfg.wm.reset_every > 0:
+        if par:
+            raise ValueError("wm.reset_every is not supported with multi-device training (jpw.parallel)")
+        shrink = jax.jit(lambda ts_, k_: agent.shrink_perturb_wm(ts_, k_, cfg.wm.reset_alpha))
     ep_ret = jnp.zeros((n,), jnp.float32)
     if par:
         ep_ret = par.put_env(ep_ret)
@@ -166,6 +170,10 @@ def main(argv=None):
         if it >= t.warmup_iters and filled >= seq_len:
             key, k = jax.random.split(key)
             ts, last_m = update(ts, rb, k)
+            if cfg.wm.reset_every > 0 and it > t.warmup_iters and it % cfg.wm.reset_every == 0:
+                key, k_r = jax.random.split(key)
+                ts = shrink(ts, k_r)
+                print(f"wm shrink-and-perturb at it={it} (alpha={cfg.wm.reset_alpha})", flush=True)
 
         ep_sum += float(jnp.sum(out["fin_sum"]))
         ep_cnt += float(jnp.sum(out["fin_cnt"]))

@@ -67,6 +67,11 @@ ARMS = {
     # D2H: D2 + a finer policy-only terrain patch (19 x 9 at 5 cm, x -0.3..0.6, y +-0.2; ac.fine_hm): step-edge localisation for
     # stairs_up / boxes / rough / stairs_down, the tiles where D2-12k's best ckpt trails PPO (held-out -.22/-.14/-.12/-.09). Dynamics keep 12 x 8.
     "D2H": ("jepa_ladder_D2H_decodedonly_finehm_seed7", f"{L2} ac.decoded_only=true ac.fine_hm=true"),
+    # Late-collapse arms: D2 at 12k on seed 8 (direct comparison with D2-12k seed 8: peak .857 @6000, final .545 held-out).
+    # tools/collapse_check.py on that run: the late world model still fits the early policy's data (err@1 1.44 vs 1.48),
+    # no dormant units; weight norms grew (actor +40%, wm/critic +20%): the policy broke first, not the model.
+    "D2M": ("jepa_ladder_D2M_decodedonly_muon_12k_seed8", f"{L2} ac.decoded_only=true train.optim=muon train.seed=8 train.iters=12000"),
+    "D2W": ("jepa_ladder_D2W_decodedonly_wd01_12k_seed8", f"{L2} ac.decoded_only=true train.weight_decay=0.1 train.seed=8 train.iters=12000"),
     "D1": ("jepa_control_decodedinput_seed7", f"{FULL} ac.decoded_input=true"),   # policy reads latent + the model's decoded physical state + prev action + contacts
     "R1": ("jepa_control_riskhead_learnedcont_seed7",                             # fall-aware imagination: learned continue (fall x10) + risk head + imagined-reward penalty
            f"{FULL} ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),

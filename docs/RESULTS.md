@@ -72,6 +72,22 @@ stones .72 vs .30 at 192, stairs_up .76 vs .61 at 192), `feet_z` the worst-predi
 
 | **`jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` D2-12k** (sb-48a7) | D2, seed 8, 12,000 its | .119 .487 .653 .710 .782 .794 .742 .798 .784 .800 .856 **.857** .847 .826 .801 .740 .761 .715 .737 .701 .689 .629 .588 | **ckpt_best (it 6000): .8535/.8467 (mean .850)**; ckpt_final: .549/.541 | **best JEPA held-out number** (> mimic .796 old bar, > L2 .822) but **late collapse** after it ~6500: final tilt .37, stairs_up .03. Keep the best checkpoint / stop near 6k |
 
+| **`jepa_ladder_D2T_decodedonly_tileboost_seed7` D2T** (sb-48a7) | D2 + fixed tile prior (`env.type_boost=climb_up:3,rough:2,stairs_up:1.5,stairs_down:1.5,boxes:1.5`) | .316 .630 .729 .709 .812 **.829** .785 .796 .776 .764 .809 (last-3 .783) | **ckpt_best (it 3000) .843/.830 (mean .836); ckpt_final .826/.814 (mean .820)** | **+5.3 / +3.7 over D2 seed 7 (.783)**, same seed; no late collapse within 6k. Best ckpt: stairs_up .89/.92 (D2 .75), boxes .93/.87, climb_up .84/.77, rough .83/.78, gap .90/.91 |
+
+**D2T diagnosis:** ckpt_best imag/real reward 1.07, survival imagined .970 vs real .944; ckpt_final 1.11, .966/.926. Fall optimism at t0=64 small except stones (.58/.40) and stairs_up (.85/.76). Final ckpt lost climb_up (.61) and stairs_up (.73) vs best.
+
+**Late-collapse check (`tools/collapse_check.py`, D2-12k seed 8, ckpt_best it 6000 = early vs ckpt_final it 12000 = late, 1024 envs x 72 steps, training terrain) [M]:**
+
+| world model | data from | recon@0 | err@1 | err@8 | err@32 |
+|---|---|---|---|---|---|
+| early | early policy | .821 | 1.480 | 2.213 | 2.808 |
+| early | late policy | 1.001 | 1.844 | 3.063 | **4.670** |
+| late | early policy | .762 | **1.440** | 2.384 | 3.059 |
+| late | late policy | .770 | 1.508 | 2.289 | 3.140 |
+
+Health (early -> late): weight norm wm 167 -> 199 (+19%), **actor 102 -> 143 (+40%)**, critic 70 -> 84 (+20%); dormant units ~0 (encoder .0016 -> .0012, actor 0); latent effective rank 118 -> 122; saturated actions 1.3% -> 1.9%; terminations per step .0015 -> .0107.
+**Reading:** the world model did NOT lose plasticity (the late model fits the early policy's data as well at 1 step, ~9% worse at 32, and fits the late policy's new fall-prone states that the early model cannot). The policy moved first, with actor weight growth the largest change. So world-model resets are deprioritised; actor-side fixes (Muon, decoupled weight decay; arms D2M, D2W at 12k seed 8) are next.
+
 **D2-12k per tile (held-out seeds 1/2), ckpt_best:** stairs_down .91/.90, stairs_up .77/.75, boxes .89/.82, rough .86/.87, slopes/flat 1.00, stones .02/.02, climb_up .94/.96, climb_down .97/.98, gap .99/.97; tilt .05/.08, belly .11/.09. Versus PPO held-out (section 1): the gap is stairs_up (-.22), rough (-.12), boxes (-.14), stairs_down (-.09); D2-12k beats PPO on climb_up (+.04) and gap (+.11).
 **D2-12k diagnosis:** ckpt_best success .841, imag/real reward 1.10, survival imagined .973 vs real .950, residual fall optimism at t0=64 on stairs_up (.84/.69) and stones (.54/.36). ckpt_final: imag/real reward **2.24**, survival imagined .905 vs real **.663**, model err@1 1.18 -> 1.46: the same late collapse as the control era (model optimistic while the policy degrades), now on the decoded-input arm too. Seed 8's peak (.857) vs seed 7's 6k end (.789) is also the seed spread for D2.
 

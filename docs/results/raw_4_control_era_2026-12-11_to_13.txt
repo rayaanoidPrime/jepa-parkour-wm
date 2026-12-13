@@ -357,3 +357,21 @@ mimic mimic_eta0.05_6k_seed0 ckpt_final (job 7883 COMPLETED, 21:54 elapsed):
  seed0 .7783 | stairs_down .82 stairs_up .74 boxes .84 rough .72 slopes/flat 1.00 stones 0 climb_up .52 climb_down .88 gap .94
  seed1 .7734 | stairs_down .80 stairs_up .68 boxes .85 rough .71 slopes/flat 1.00 stones .02 climb_up .51 climb_down .88 gap .96
  seed2 .7832 | stairs_down .74 stairs_up .73 boxes .87 rough .78 slope_down .99 slope_up/flat 1.00 stones 0 climb_up .56 climb_down .88 gap .99
+
+=== D2T jepa_ladder_D2T_decodedonly_tileboost_seed7 (sb-48a7) ===
+in-run (it 500..5500): .316 .630 .729 .709 .812 .829 .785 .796 .776 .764 .809
+ckpt_best(it3000) seed1 .8428 tilt .08 belly .09 | stairs_down .89 stairs_up .89 boxes .93 rough .83 slopes/flat 1.00 stones .01 climb_up .84 climb_down .92 gap .90
+ckpt_best(it3000) seed2 .8301 tilt .08 belly .09 | stairs_down .85 stairs_up .92 boxes .87 rough .78 slopes/flat 1.00 stones 0 climb_up .77 climb_down .95 gap .91
+ckpt_final seed1 .8262 tilt .07 belly .12 | stairs_down .94 stairs_up .71 boxes .90 rough .88 slopes/flat 1.00 stones .01 climb_up .68 climb_down .91 gap .97
+ckpt_final seed2 .8135 tilt .08 belly .12 | stairs_down .97 stairs_up .71 boxes .84 rough .83 slopes/flat 1.00 stones 0 climb_up .68 climb_down .88 gap .96
+diag ckpt_best: success [.837,.835]; MODEL err@1 1.343 err@8 1.984 err@32 2.568; imag/real 1.07 surv .970/.944
+diag ckpt_final: success [.792,.815]; MODEL err@1 1.236 err@8 1.771 err@32 2.330; imag/real 1.11 surv .966/.926
+
+=== collapse_check D2-12k seed 8 (early=ckpt_best it6000, late=ckpt_final it12000; commit c1b1f2f) ===
+DATA  policy=early done_share=0.0015 ; policy=late done_share=0.0107
+MODEL wm=early data=early rec0=0.821 err1=1.480 err8=2.213 err32=2.808
+MODEL wm=early data=late  rec0=1.001 err1=1.844 err8=3.063 err32=4.670
+MODEL wm=late  data=early rec0=0.762 err1=1.440 err8=2.384 err32=3.059
+MODEL wm=late  data=late  rec0=0.770 err1=1.508 err8=2.289 err32=3.140
+HEALTH early norm_wm=166.9 norm_actor=101.7 norm_critic=69.84 dormant_enc=0.001563 latent_erank=117.9 dormant_actor=0 act_saturated=0.01306
+HEALTH late  norm_wm=199.3 norm_actor=142.6 norm_critic=83.76 dormant_enc=0.001172 latent_erank=121.5 dormant_actor=0 act_saturated=0.01918
