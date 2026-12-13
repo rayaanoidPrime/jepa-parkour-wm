@@ -101,6 +101,29 @@ def test_actor_input_has_goal_and_terrain_features():
     assert float(jnp.abs(a0 - a1).max()) > 0 and float(jnp.abs(a0 - a2).max()) > 0  # both inputs matter
 
 
+def test_decoded_only_reads_the_decoded_state_not_the_exact_one():
+    """ac.decoded_only: the real-env policy input is decode(encode(obs)) -- it equals the imagination input at step 0,
+    ignores the aux-only (privileged) foot positions, and the flag can be switched on after the agent is built (eval)."""
+    agent, spec = _agent(_cfg(["ac.state_input=true"]))
+    ts = agent.init(jax.random.PRNGKey(0))
+    b = _buffer(spec)
+    obs, hm, aux = (b.data[k][0, :4].astype(jnp.float32) for k in ("obs", "hmap", "aux"))
+    exact = agent.real_pol_base(ts.wm, obs, hm, aux)
+    agent.cfg.ac.decoded_only = True
+    dec = agent.real_pol_base(ts.wm, obs, hm, aux)
+    want = agent.pol_input(ts.wm, agent.encode(ts.wm, obs, hm), obs[..., 81:93], obs[..., gs.CONTACT])
+    assert dec.shape == exact.shape
+    np.testing.assert_allclose(np.asarray(dec), np.asarray(want), rtol=1e-5, atol=1e-6)
+    assert float(jnp.abs(dec - exact).max()) > 0
+    dec2 = agent.real_pol_base(ts.wm, obs, hm, aux.at[..., 7:19].add(0.3))  # feet positions live only in aux
+    np.testing.assert_allclose(np.asarray(dec2), np.asarray(dec), rtol=1e-6, atol=1e-6)
+    assert agent.act(ts, obs, None, hm, deterministic=True, aux=aux).shape == (4, 12)
+    ts2, m = jax.jit(agent.update)(ts, b, jax.random.PRNGKey(1))
+    assert np.isfinite(float(m["ac/actor_loss"]))
+    with pytest.raises(ValueError):
+        Agent(_cfg(["ac.decoded_only=true"]), spec)  # needs state_input
+
+
 def test_dynamics_step_depends_on_the_terrain_features():
     from jpw.models import WorldModel
 

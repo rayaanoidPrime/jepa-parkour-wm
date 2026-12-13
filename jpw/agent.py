@@ -115,6 +115,8 @@ class Agent:
         self.decoded_input = cfg.ac.decoded_input
         if self.decoded_input and (self.state_input or spec.act_dim != 12 or cfg.ac.plan_samples > 0):
             raise ValueError("ac.decoded_input needs 12-d actions, no planner and not ac.state_input")
+        if cfg.ac.decoded_only and not self.state_input:
+            raise ValueError("ac.decoded_only needs ac.state_input (it replaces the exact-state input by the decoded one)")
         if a.risk_penalty > 0 and w.risk_loss_coef <= 0:
             raise ValueError("ac.risk_penalty needs wm.risk_loss_coef > 0 (the risk head)")
         if a.edge_penalty > 0 and w.foot_feat < 3:
@@ -168,14 +170,22 @@ class Agent:
         v = self.critic.apply(params, z)
         return jnp.min(v, 0) if self.cfg.ac.critic_ens > 1 else v
 
+    def real_pol_base(self, wm_params, obs, hmap, aux):
+        """Actor / critic state input (without the goal / heightmap extras) for REAL observations: the exact state
+        (state_input), the state decoded from the encoder (state_input + decoded_only), latent + decoded state
+        (decoded_input) or the latent."""
+        if self.state_input and not self.cfg.ac.decoded_only:
+            return self.pol_state(obs, aux)
+        if self.cfg.ac.decoded_only and not self.state_input:
+            raise ValueError("ac.decoded_only needs ac.state_input (it replaces the exact-state input by the decoded one)")
+        z = self.encode(wm_params, obs, hmap)
+        if self.state_input or self.decoded_input:
+            return self.pol_input(wm_params, z, obs[..., LAST_ACT_PRIV], obs[..., go1_state.CONTACT])
+        return z
+
     def _start_value(self, ts, obs, hmap, aux):
         """Critic value of real replay states (the policy-input path of `act`), used to prioritise imagination starts."""
-        if self.state_input:
-            base = self.pol_state(obs, aux)
-        else:
-            base = self.encode(ts.wm, obs, hmap)
-            if self.decoded_input:
-                base = self.pol_input(ts.wm, base, obs[..., LAST_ACT_PRIV], obs[..., go1_state.CONTACT])
+        base = self.real_pol_base(ts.wm, obs, hmap, aux)
         return self.value(ts.critic, jnp.concatenate([base, self.ext_features(obs, hmap)], -1))
 
     def _pmean(self, x):
@@ -279,12 +289,7 @@ class Agent:
     def act(self, ts: TrainState, obs, key, hmap, deterministic=False, ema=False, aux=None):
         if self.cfg.ac.plan_samples > 0 and aux is not None and self.task is not None:
             return self.plan(ts, obs, hmap, aux, key, deterministic, ema)
-        if self.state_input:
-            base = self.pol_state(obs, aux)
-        else:
-            base = self.encode(ts.wm, obs, hmap)
-            if self.decoded_input:
-                base = self.pol_input(ts.wm, base, obs[..., LAST_ACT_PRIV], obs[..., go1_state.CONTACT])
+        base = self.real_pol_base(ts.wm, obs, hmap, aux)
         z = jnp.concatenate([base, self.ext_features(obs, hmap)], -1)
         mean, std = self.actor.apply(ts.actor_ema if ema else ts.actor, z)
         if deterministic:
@@ -610,13 +615,7 @@ class Agent:
         time-limit end is a true terminal)."""
         c = self.cfg.ac
         n = tb["obs"].shape[1] - 1
-        if self.state_input:
-            z = self.pol_state(tb["obs"], tb["aux"])
-        else:
-            z = self.encode(ts.wm, tb["obs"], tb["hmap"])
-            if self.decoded_input:
-                z = self.pol_input(ts.wm, z, tb["obs"][..., LAST_ACT_PRIV], tb["obs"][..., go1_state.CONTACT])
-        z = sg(z)
+        z = sg(self.real_pol_base(ts.wm, tb["obs"], tb["hmap"], tb["aux"]))
         zin = jnp.concatenate([z, self.ext_features(tb["obs"], tb["hmap"])], -1)           # [B, n+1, D]
         alive = jnp.cumprod(1.0 - tb["done"][:, :n], axis=1)
         alive = jnp.concatenate([jnp.ones_like(alive[:, :1]), alive], 1)                   # alive_k, k = 0..n

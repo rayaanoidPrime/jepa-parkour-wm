@@ -115,6 +115,11 @@ class ACCfg:
     # foot contacts, goal features, heightmap]: an explicit physical readout of the model's own latent (no privileged state at
     # deployment, no real/imagined input mismatch). Exclusive with state_input.
     decoded_input: bool = False
+    # decoded_only (needs state_input): the REAL-env policy input (acting, start-state values, real-data TD) is the state DECODED
+    # from the encoder, decode(encode(obs)), instead of the exact state; imagination is unchanged (it already reads the decoded
+    # state). Same information as the latent control, and no real/imagined input mismatch. Read at trace time, so it can also
+    # be switched on when evaluating a state_input checkpoint (`jpw.eval --set ac.decoded_only=true`).
+    decoded_only: bool = False
     # risk_penalty > 0 (needs wm.risk_loss_coef > 0): imagined reward -= risk_penalty * P(fall within k | z, a) (gradient flows)
     risk_penalty: float = 0.0
     # edge_penalty > 0 (needs wm.foot_feat >= 3): imagination-only shaping, reward -= edge_penalty * sum_feet P(contact) *
