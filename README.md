@@ -1,5 +1,7 @@
 # jepa-parkour-wm
 
+> **Start here: `docs/HANDOFF.md`** (goal, rules, results, infrastructure, next steps). Index of all docs: `docs/README.md`.
+
 Train a **JEPA-style world model** of a Unitree Go1 in MuJoCo MJX, and a **goal-reaching policy inside it** with
 imagined rollouts, on a grid of procedural terrains (stairs, slopes, boxes, rough ground, stepping stones, climbs,
 gaps) with a success-guided curriculum. It follows Terrain-Grounded Imagination (TGI) and SuperMimic: the policy

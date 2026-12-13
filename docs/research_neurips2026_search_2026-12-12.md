@@ -1,3 +1,6 @@
+> **STATUS (2026-12-13): historical.** Superseded by `docs/HANDOFF.md` (current state, all results) and `docs/roadmap_2026-12-13.md` (plan). Kept as a record of what we believed at the time.
+> No paper in it could be confirmed as NeurIPS 2026; see HANDOFF section 12.
+
 # NeurIPS 2026 literature search (2026-12-12): ideas worth testing for the latent-input JEPA agent
 
 Method: three research agents searched arXiv / Hugging Face / project pages (OpenReview NeurIPS 2026 listing NOT reached; the unofficial

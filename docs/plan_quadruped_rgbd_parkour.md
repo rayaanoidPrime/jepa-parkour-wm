@@ -1,3 +1,6 @@
+> **STATUS (2026-12-13): historical.** Superseded by `docs/HANDOFF.md` (current state, all results) and `docs/roadmap_2026-12-13.md` (plan). Kept as a record of what we believed at the time.
+> RGB-D (this plan) starts only after the privileged JEPA agent beats the baselines.
+
 # Plan: a generalizing quadruped world model for parkour from an onboard RGB-D camera
 
 Written 2026-12-07 from four full-text literature passes (JEPA/latent world models, vision-based legged parkour,

@@ -1,3 +1,6 @@
+> **STATUS (2026-12-13): historical.** Superseded by `docs/HANDOFF.md` (current state, all results) and `docs/roadmap_2026-12-13.md` (plan). Kept as a record of what we believed at the time.
+> The dip is no longer a project goal (user, 2026-12-10).
+
 # Degradation investigation log (started 2026-12-05 ~20:00 UTC, sandbox sb-baf18bd52743717c)
 
 Goal: find the cause of the late-training decline of the imagination-trained Go1 policy, fix it, confirm the fix.

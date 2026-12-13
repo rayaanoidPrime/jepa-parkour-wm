@@ -1,3 +1,6 @@
+> **STATUS (2026-12-13): historical.** Superseded by `docs/HANDOFF.md` (current state, all results) and `docs/roadmap_2026-12-13.md` (plan). Kept as a record of what we believed at the time.
+> The hierarchy direction is on the back burner (user, 2026-12-10); its tracker checkpoint was lost with its sandbox.
+
 # Puppeteer-style hierarchy for the Go1 tiles task (design, 2026-12-09) - NOT built yet
 
 Source: Puppeteer (Hansen et al., arXiv 2405.18418). Read through its HTML and the repo README only (PDF unreadable), so the details

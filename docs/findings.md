@@ -1,3 +1,6 @@
+> **STATUS (2026-12-13): historical.** Superseded by `docs/HANDOFF.md` (current state, all results) and `docs/roadmap_2026-12-13.md` (plan). Kept as a record of what we believed at the time.
+> **Warning:** evaluation numbers in sections 11-16 (and earlier evals) were produced by a biased eval loop fixed in commit `415516a`; see HANDOFF section 11. Some causal explanations in sections 17-18 were later contradicted by failed fixes.
+
 # Findings from the exploration phase
 
 > **Note (repo cleanup).** This document is the history. The code it names for setups that are no longer in the tree
