@@ -18,7 +18,9 @@ mkdir -p logs runs
 source "$HOME/venvs/jpw/bin/activate"
 export XLA_FLAGS="--xla_gpu_enable_command_buffer= --xla_gpu_enable_triton_gemm=false"
 export XLA_PYTHON_CLIENT_MEM_FRACTION=0.3 MUJOCO_GL=disable WANDB_MODE=disabled PYTHONPATH="$PWD"
-if [ -n "${ARM:-}" ]; then   # ARM empty: evaluations only
+EVAL_DEV=0
+if [ -n "${ARM:-}" ]; then   # ARM empty: evaluations only (submit with --gres=gpu:1; they run on device 0)
+  EVAL_DEV=1
   NAME=$(python -c "import sys; sys.path.insert(0,'tools'); import arms_ladder as a; print(a.name('${ARM}'))")
   ARGS=$(python tools/arms_ladder.py "${ARM}")
   HIP_VISIBLE_DEVICES=0 python -u -m jpw.train $ARGS train.out_dir=runs > "logs/${NAME}.log" 2>&1 &
@@ -28,7 +30,7 @@ fi
     TAG="$(basename "$(dirname "$C")")"
     for TS in 0 1 2; do
       echo "== ${C} terrain_seed ${TS}"
-      HIP_VISIBLE_DEVICES=1 python -u -m jpw.eval --ckpt "$C" --episodes 1024 --num-envs 256 --set env.terrain_seed=${TS}
+      HIP_VISIBLE_DEVICES=${EVAL_DEV} python -u -m jpw.eval --ckpt "$C" --episodes 1024 --num-envs 256 --set env.terrain_seed=${TS}
     done > "logs/heldout_${TAG}.log" 2>&1
   done
 ) &
