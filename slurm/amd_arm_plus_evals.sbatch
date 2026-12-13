@@ -7,7 +7,7 @@
 #SBATCH --job-name=jepa_arm_ev
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --gres=gpu:2   # with ARM empty, the eval still runs on HIP device 1
+#SBATCH --gres=gpu:2
 #SBATCH --cpus-per-task=48
 #SBATCH --mem=200G
 #SBATCH --time=24:00:00
