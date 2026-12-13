@@ -334,3 +334,23 @@ err@32 by group: linvel=1.97 gyro=2.64 angvel=3.13 gravity=1.70 jpos=2.43 jvel=2
 PERTYPE t0=32: stairs_up .99/.94 boxes .99/.81 rough .87/.73 stones .94/.73 climb_up 1.00/.93
 PERTYPE t0=64: stairs_down .97/.91 stairs_up .76/.49 boxes .85/.73 rough .86/.78 stones .56/.35 climb_up .90/.79
 IMAGINE imag_reward_sum=6.56 real_reward_sum=6.02 imag/real=1.09 survival imagined=0.969 real=0.936
+
+=== D2-12k jepa_ladder_D2_decodedonly_jepaloss_12k_seed8 (sb-48a7; D2 seed 8, 12,000 its) ===
+in-run eval (it 500..11500): .119 .487 .653 .710 .782 .794 .742 .798 .784 .800 .856 .857 .847 .826 .801 .740 .761 .715 .737 .701 .689 .629 .588
+-- held-out (1024 eps) --
+ckpt_best seed1: success .8535 tilt .05 belly .11 | stairs_down .91 stairs_up .77 boxes .89 rough .86 slopes/flat 1.00 stones .02 climb_up .94 climb_down .97 gap .99
+ckpt_best seed2: success .8467 tilt .08 belly .09 | stairs_down .90 stairs_up .75 boxes .82 rough .87 slopes/flat 1.00 stones .02 climb_up .96 climb_down .98 gap .97
+ckpt_final seed1: success .5488 tilt .37 belly .14 | stairs_down .68 stairs_up .03 boxes .22 rough .22 slope_down .97 slope_up .85 flat .90 stones 0 climb_up .65 climb_down .81 gap .68
+ckpt_final seed2: success .541 tilt .37 belly .14 | stairs_down .64 stairs_up .04 boxes .14 rough .16 slope_down .98 slope_up .86 flat .90 stones 0 climb_up .68 climb_down .81 gap .72
+-- diagnose --late --
+ckpt_best it=6000 success [.844,.838]; MODEL err@1 1.182 err@8 1.766 err@32 2.241; IMAGINE imag/real 1.10 survival imag .973 real .950
+  t0=64 surv imag/real: stairs_down .97/.90 stairs_up .84/.69 boxes .90/.81 rough .96/.89 stones .54/.36 climb_up .86/.81 gap .91/.87
+ckpt_final it=11999 success [.552,.516]; tilt .362 belly .155; MODEL err@1 1.455 err@32 2.715; IMAGINE imag/real 2.24 survival imag .905 real .663
+  t0=32 surv imag/real: stairs_up .78/.27 boxes .84/.26 rough .64/.17 stones .82/.06 flat .88/.44 climb_down .95/.49
+
+=== Baselines re-measured, AMD job 7883 (1024 eps, jpw.eval load_any) ===
+PPO ppo_curriculumon_4500it_seed0 ckpt_final:
+ seed0 .8945 | stairs_down 1.00 stairs_up .99 boxes 1.00 rough .98 slopes/flat 1.00 stones .05 climb_up .93 climb_down 1.00 gap .81
+ seed1 .8926 | stairs_down .99 stairs_up .99 boxes .99 rough .98 slopes/flat 1.00 stones .02 climb_up .89 climb_down 1.00 gap .88
+ seed2 .9014 | stairs_down .99 stairs_up .98 boxes 1.00 rough 1.00 slopes/flat 1.00 stones .08 climb_up .93 climb_down 1.00 gap .86
+mimic: running

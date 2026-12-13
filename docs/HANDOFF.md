@@ -242,10 +242,10 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 - **D2 seed 7 FINISHED (held-out .780/.785, best non-exact-state agent; RESULTS 2.2).** **Running on molab sandbox `sb-48a782282cbb3f82`** (3 runs = the
   GPU's limit at mem fraction 0.3; each with `tools/sync_to_hf.py` to `rayaanoidpr/jpw-runs` every 600 s; D2 seed 7's ckpts and log are there too):
   `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` (since ~17:10, D2 + `train.seed=8 train.iters=12000`: D2's second seed and the longer run; in-run curve
-  peaked .856/.857 at it 5500/6000, last-3 at 6k .838, then COLLAPSED: .740 .761 .715 .737 .701 .689 .629 .588 by it 11500: the late dip is back on a long run.
-  FINISHED ~22:50; eval chain running (held-out seeds 1/2 of `ckpt_best` = it 6000 AND `ckpt_final`, then diagnose on both; `/marimo/eval_D2_12k.sh`).
-  Running: `jepa_ladder_D2T_decodedonly_tileboost_seed7` (since ~20:15). **Finished and recorded:** D2F (held-out .708) and D2R (held-out .760; climb_up .72 but stairs_up .29).
-  **AMD job 7883 (PENDING):** evals only, 1 GPU: PPO and mimic baselines at 1,024 episodes on terrain seeds 0/1/2 (`jpw.eval` loads PPO checkpoints via `load_any`).
+  peaked .856/.857 at it 5500/6000, then COLLAPSED (.588 by it 11500). **Recorded: `ckpt_best` (it 6000) held-out .8535/.8467 (mean .850) = best JEPA number;
+  `ckpt_final` .549/.541** (tilt .37, imag/real reward 2.24): the late dip is back on long runs, so keep the best checkpoint / stop near 6k.
+  Running: `jepa_ladder_D2T_decodedonly_tileboost_seed7` (since ~20:15; .316 .630 .729 .709 .812 .829 .785 .796 by it 4000). **Finished and recorded:** D2F (held-out .708), D2R (.760), D2-12k.
+  **AMD job 7883 (RUNNING since 23:05):** PPO held-out at 1,024 eps DONE: seed 0 .8945, seeds 1/2 .8926/.9014 (mean **.897 = the real bar**); mimic in progress.
   Job 7879 (D2T + evals) was cancelled when D2T moved to the sandbox; 7882 (same evals on 2 GPUs) cancelled for 7883. Next: D2H (finer policy-only heightmap; not coded, propose design). A 6k seed-8 run
   was started and stopped at the user's request a few minutes in (`runs/jepa_ladder_D2_decodedonly_jepaloss_seed8`, near-empty, can be ignored). Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
   (built fresh; jax 0.12.1, mujoco 3.3.7), runs `/marimo/runs`, logs `/marimo/logs`. `/marimo/jpw-repo` and `/marimo/ve5` on this sandbox are broken root-owned
@@ -283,7 +283,7 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
    (absolute world foot height, unobservable: 9 cm RMS, 22 cm on stairs_down), which shifts actions by 0.05 rms -> arm D2F; (ii) **D2 + fall-aware imagination**
    (`ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5`), flags only; (iii) fixed tile prior oversampling
    climb_up/stairs (needs an env knob like `stones_share`; not the adaptive curriculum, T1 hurt); (iv) finer policy-only heightmap near the robot (env change; also for stones);
-   (v) held-out 1,024-episode PPO/mimic evals for the real bar. Wait for the 12k seed-8 curve before a second seed of anything. R2a/R2b (progress fixes, items 2-3) are now LOW priority: D2's imag/real reward is 1.04.
+   (v) held-out 1,024-episode PPO/mimic evals for the real bar (PPO DONE: held-out .897; D2-12k best .850 is 4.7 below, losing on stairs_up/boxes/rough/stairs_down). The 12k seed-8 run collapsed after it ~6500: fix the late dip (or early-stop on held-out) before longer runs. R2a/R2b (progress fixes, items 2-3) are now LOW priority: D2's imag/real reward is 1.04.
    PPO's 0.870 is 256 episodes, one seed, and an identical-recipe run gave 0.818, so the real bar may be ~0.82-0.87 (the PPO eval needs a loader in `jpw.eval`).
    M1 (bigger predictor) is demoted: L2 beats mimic with the current model, so model capacity is not the bottleneck.
 1. **Gap check, no GPU:** split R1's (and the control's) imagined/real reward gap by tile and by quantity (decoded linvel, integrated position, reward terms). Hypothesis [H]:

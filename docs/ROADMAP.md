@@ -25,7 +25,7 @@ data-side change so far hurt (HANDOFF sections 6-7).
 |---|---|---|---|---|
 | D2-eval | Held-out eval of the L3 checkpoint (`ckpt_best`, 0.797) with its exact-state input vs `ac.decoded_only=true` (input = decode(encode(obs))) | The encoder already reads the privileged obs block, so the control's latent carries the same information as L1/L2's state; L3 and the control differ ONLY in policy input. If decoded ~= exact, the 7-8 pt gap is the latent *representation* (non-stationary encoder, off-manifold imagined latents), not information | `slurm/amd_eval_decoded.sbatch`, no training | ~1 h GPU eval |
 | D2 | L2 settings + `ac.decoded_only=true` (`tools/arms_ladder.py D2`), 6k | **DONE: held-out .780/.785** (control .745, L2 .822); the new base | flag added 2026-12-13 | 1 run |
-| D2-12k | D2, seed 8, 12k its (second seed + longer run) | Does D2 keep climbing past 6k (its best eval was the last, .789 @5500)? | running on sb-48a7 | 1 run |
+| D2-12k | D2, seed 8, 12k its (second seed + longer run) | Does D2 keep climbing past 6k (its best eval was the last, .789 @5500)? | **done**: peak .857 @6000, held-out best .850; final collapsed .545 | 1 run |
 | D2R | D2 + fall-aware imagination (R1 flags + `wm.cont_coef=1`) | D2's losses are falls at obstacles, with imagined survival optimistic early-mid episode (climb_up .73/.58 @t0=64) | flags only | running on sb-48a7 |
 | D2F | D2 without absolute foot height (`wm.feet_z_weight=0 ac.mask_feet_z=true`) | decoder check: feet_z unobservable (9-22 cm error), dominates the decoder loss, shifts actions | flags added | running on sb-48a7 |
 | D2T | D2 + fixed tile prior (`env.type_boost`: climb_up 12.7% -> 24.8%, rough 6.3 -> 8.3%) | weak tiles; not the adaptive curriculum (T1 hurt) | env knob added | next free slot |

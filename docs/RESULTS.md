@@ -11,7 +11,9 @@ Single seeds unless stated; 256-episode evals are +-10-15 points, 1,024-episode 
 | TGI (ETH, ANYmal-D; their task, not ours) | 91.0% (Newton) / 81.6% (PhysX) vs PPO 81.2 / 76.4 after 30k its, 5.6 h | [L] numbers read by an agent; includes a success-guided curriculum that tracks ~80% success on the curriculum's own terrain (not a fixed benchmark). Uses a physical-state model + exact terrain lookups, Muon, policy EMA. Ablation: no terrain features -> 15.8% vs 86.5%. |
 
 Both our baselines are single seeds on 256 episodes (+-10-15 points); treat PPO 0.82-0.87 and mimic 0.79-0.86 as a statistical tie.
-The baselines have **not been evaluated on held-out terrain** (needs a PPO checkpoint loader; mimic loads via `checkpoint.load`).
+**Re-measured at 1,024 episodes (AMD job 7883, `jpw.eval` with `load_any`, 2026-12-13) [M]:**
+- PPO `ckpt_final`: training terrain (seed 0) **.8945**; held-out seed 1 **.8926**, seed 2 **.9014** (held-out mean **.897**). Per tile held-out: stairs_down .99, stairs_up .98-.99, boxes .99-1.00, rough .98-1.00, slopes/flat 1.00, climb_down 1.00, climb_up .89-.93, gap .86-.88, stones .02-.08. **This is the real bar: ~.90, not .870.**
+- mimic: pending (same job).
 
 
 ## 2. The JEPA experiments, in order (all one seed unless stated; run names are the real ones)
@@ -66,6 +68,11 @@ stones .72 vs .30 at 192, stairs_up .76 vs .61 at 192), `feet_z` the worst-predi
 | `jepa_ladder_D2F_decodedonly_nofeetz_seed7` D2F (sb-48a7) | D2 + absolute foot height dropped (`wm.feet_z_weight=0 ac.mask_feet_z=true`) | .104 .602 .687 .734 **.791** .779 .748 .744 .760 .687 .663 (last-3 .703) | .719/.698 (mean .708) | **worse than D2** (-7.5): stairs_up .23 (D2 .75), boxes .65, rough .62; climb_up .50 (D2 .39) better; tilt .15-.18 |
 
 | `jepa_ladder_D2R_decodedonly_fallaware_seed7` D2R (sb-48a7) | D2 + fall-aware imagination (learned continue x10, risk head + penalty 0.5, `wm.cont_coef=1`) | .343 .650 .708 .709 .748 **.796** .739 .723 .733 .663 .717 (last-3 .704) | .758/.763 (mean .760) | -2.3 vs D2 (within ~1 seed's spread); **climb_up .72 (D2 .39)**, stairs_down .98 (.81); but stairs_up .29 (.75), boxes .70 (.86), rough .68 (.82) |
+
+| **`jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` D2-12k** (sb-48a7) | D2, seed 8, 12,000 its | .119 .487 .653 .710 .782 .794 .742 .798 .784 .800 .856 **.857** .847 .826 .801 .740 .761 .715 .737 .701 .689 .629 .588 | **ckpt_best (it 6000): .8535/.8467 (mean .850)**; ckpt_final: .549/.541 | **best JEPA held-out number** (> mimic .796 old bar, > L2 .822) but **late collapse** after it ~6500: final tilt .37, stairs_up .03. Keep the best checkpoint / stop near 6k |
+
+**D2-12k per tile (held-out seeds 1/2), ckpt_best:** stairs_down .91/.90, stairs_up .77/.75, boxes .89/.82, rough .86/.87, slopes/flat 1.00, stones .02/.02, climb_up .94/.96, climb_down .97/.98, gap .99/.97; tilt .05/.08, belly .11/.09. Versus PPO held-out (section 1): the gap is stairs_up (-.22), rough (-.12), boxes (-.14), stairs_down (-.09); D2-12k beats PPO on climb_up (+.04) and gap (+.11).
+**D2-12k diagnosis:** ckpt_best success .841, imag/real reward 1.10, survival imagined .973 vs real .950, residual fall optimism at t0=64 on stairs_up (.84/.69) and stones (.54/.36). ckpt_final: imag/real reward **2.24**, survival imagined .905 vs real **.663**, model err@1 1.18 -> 1.46: the same late collapse as the control era (model optimistic while the policy degrades), now on the decoded-input arm too. Seed 8's peak (.857) vs seed 7's 6k end (.789) is also the seed spread for D2.
 
 **D2R diagnosis:** imag/real reward 1.09, survival imagined .969 vs real .936; fall optimism at obstacles reduced on climb_up (t0=64 .90/.79 vs D2 .73/.58) but still large on stairs_up (.76/.49) and stones (.56/.35). Both D2R and D2F lose stairs_up (.29, .23) while D2 seed 7 had .75: whether D2 seed 7's stairs_up is the outlier is open (control .46, L2 .72).
 
