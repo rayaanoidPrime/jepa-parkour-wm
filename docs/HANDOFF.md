@@ -239,7 +239,8 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 ## 9. Current state, uncertainties, and a warning
 
 - **Nothing is known to be running.** Last confirmed: AMD job 7816 (R1+B1) COMPLETED; job 7823 (an `amd_eval` I did not submit) COMPLETED; job 7872 (B1 held-out
-  eval + diagnosis, submitted by me on 2026-12-13) PENDING. Sandbox sb-1de7 idle and unreachable for ~3 polls; sb-6f0b and older gone.
+  eval + diagnosis, submitted by me on 2026-12-13) PENDING; job 7873 (`slurm/amd_eval_decoded.sbatch` on L3 `ckpt_best`: exact vs
+  `ac.decoded_only` input, held-out seeds 1/2, log `logs/heldout_decoded_jepa_ladder_L3_stateinput_fulljepa_seed7_ckpt_best.log`) PENDING behind it. Sandbox sb-1de7 idle and unreachable for ~3 polls; sb-6f0b and older gone.
 - **Another agent session is active.** Evidence: on 2026-12-12 someone launched `jepa_control_decodedinput_seed7` on sb-1de7 (with an HF sync) that I did not,
   wrote `heldout_P2.log`/`heldout_D1.log` and deleted P2's checkpoints, submitted AMD job 7823, and pushed result commits `9e1162d` and `1a0ce23` (P2, D1) before my own push.
   Same git author. It may be the user running a second terminal. Before any destructive action or push: `git fetch && git log HEAD..origin/main`, `ls` run dirs,
