@@ -51,6 +51,11 @@ ARMS = {
     # state: same information as the latent control (the encoder reads the obs, privileged block included), and imagination and
     # deployment read the same quantity. Tests "the latent as policy input is what costs the control 7-8 points vs L1/L2".
     "D2": ("jepa_ladder_D2_decodedonly_jepaloss_seed7", f"{L2} ac.decoded_only=true"),
+    # D2R: D2 + fall-aware imagination (R1's flags). D2's losses are belly/tilt terminations at obstacles and its imagined survival is optimistic
+    # early-mid episode (climb_up .73/.58, stones .54/.31 at t0=64); its progress optimism is gone (imag/real reward 1.04), so unlike on the control
+    # (R1) a fall fix should turn into success rather than timeouts.
+    "D2R": ("jepa_ladder_D2R_decodedonly_fallaware_seed7",
+            f"{L2} ac.decoded_only=true wm.cont_coef=1 ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),
     "D1": ("jepa_control_decodedinput_seed7", f"{FULL} ac.decoded_input=true"),   # policy reads latent + the model's decoded physical state + prev action + contacts
     "R1": ("jepa_control_riskhead_learnedcont_seed7",                             # fall-aware imagination: learned continue (fall x10) + risk head + imagined-reward penalty
            f"{FULL} ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),
