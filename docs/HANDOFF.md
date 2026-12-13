@@ -239,8 +239,10 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 ## 9. Current state, uncertainties, and a warning
 
-- **Running (2026-12-13 ~16:30): D2 `jepa_ladder_D2_decodedonly_jepaloss_seed7` on molab sandbox `sb-48a782282cbb3f82`** (6k its, seed 7, `tools/arms_ladder.py D2`),
-  with `tools/sync_to_hf.py` uploading its log and checkpoints to `rayaanoidpr/jpw-runs` every 600 s. Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
+- **D2 seed 7 FINISHED (held-out .780/.785, best non-exact-state agent; RESULTS 2.2).** **Running (since ~17:10 2026-12-13): `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8`**
+  on molab sandbox `sb-48a782282cbb3f82` (D2 args + `train.seed=8 train.iters=12000`; doubles as D2's second seed and the longer run, user's choice; ~4-5 h),
+  with `tools/sync_to_hf.py` uploading log and checkpoints to `rayaanoidpr/jpw-runs` every 600 s (D2 seed 7's ckpts and log are there too). A 6k seed-8 run
+  was started and stopped at the user's request a few minutes in (`runs/jepa_ladder_D2_decodedonly_jepaloss_seed8`, near-empty, can be ignored). Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
   (built fresh; jax 0.12.1, mujoco 3.3.7), runs `/marimo/runs`, logs `/marimo/logs`. `/marimo/jpw-repo` and `/marimo/ve5` on this sandbox are broken root-owned
   leftovers (no .git, no python): do not use them. HF token placed at `/marimo/.hf_token` (mode 600) with the user's approval for this sandbox; remove it when done.
 - **AMD: nothing queued.** Jobs 7872 (B1 held-out eval) and 7873 (D2-eval on L3 `ckpt_best`) were cancelled at the user's request on 2026-12-13 before they
@@ -270,8 +272,12 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 0. **Housekeeping first:** check job 7872; when B1's held-out + diagnosis finish, append them to `docs/results/raw_4_control_era_2026-12-11_to_13.txt` and `docs/RESULTS.md` (R1 is already recorded), delete weak checkpoints
    (R1 and B1 on AMD) per the standing rule, commit.
-0b. **D2 (top priority, RUNNING on sb-48a7 since 2026-12-13):** when it finishes, held-out eval + diagnosis; compare with L2 (0.822) and the control (0.745).
-   Expected ~L2's 0.82, above mimic. (The planned no-training L3 test, job 7873, was cancelled; the D2 run answers the same question.) Then put R2b/R2a (below) on top of D2 instead of R1: the gap to PPO is mainly
+0b. **D2 is the new base (held-out .783 vs control .745, L2 .822).** Its losses are belly/tilt terminations at the obstacle (climb_up .39, stairs, rough, boxes);
+   progress optimism is gone (imag/real reward 1.04) and survival is optimistic early-mid episode on climb_up/stones/stairs_down/rough. Ranked next (proposed to the user
+   2026-12-13, none launched): (i) free: decoder reconstruction error per group on held-out data (does decode error explain D2 vs L2?); (ii) **D2 + fall-aware imagination**
+   (`ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5`), flags only; (iii) fixed tile prior oversampling
+   climb_up/stairs (needs an env knob like `stones_share`; not the adaptive curriculum, T1 hurt); (iv) finer policy-only heightmap near the robot (env change; also for stones);
+   (v) held-out 1,024-episode PPO/mimic evals for the real bar. Wait for the 12k seed-8 curve before a second seed of anything. Then put R2b/R2a (below) on top of D2 instead of R1: the gap to PPO is mainly
    stairs_up (L2 .69-.74 vs PPO 1.00) and climb_up (.65 vs .82), the step-edge "blocked but imagined moving" case. If decoded input drops sharply, the decoder
    readout is lossy: work on decoder accuracy (e.g. feet_z/feet_rel, which only `aux` holds) before D2. Also cheap and decisive: a 1,024-episode held-out PPO
    eval (needs a PPO loader in `jpw.eval`): PPO's 0.870 is 256 episodes, one seed, and an identical-recipe run gave 0.818, so the real bar may be ~0.82-0.87.

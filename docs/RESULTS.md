@@ -66,6 +66,11 @@ stones .72 vs .30 at 192, stairs_up .76 vs .61 at 192), `feet_z` the worst-predi
 **D2 held-out per tile (seeds 1/2):** stairs_down .80/.82 stairs_up .71/.79 boxes .89/.82 rough .85/.78 slopes/flat .99-1.00 stones .03/.03 climb_up .38/.40
 climb_down .93/.95 gap .89/.93; ENDEDBY tilt .09/.08 belly .15/.15, timeouts 78%. Against the control (held-out): stairs_up +.29 (.46 -> .75), rough +.07, boxes +.01;
 climb_up unchanged (.38 -> .39) and now the largest gap to PPO (.82). Against L2: similar on stairs_up/rough/boxes, but climb_up .39 vs .65.
+Success (.78) ~= timeout share (.78): almost every surviving episode reaches the goal; all losses are belly/tilt terminations (body hits the obstacle).
+**D2 diagnosis** (training terrain, ckpt_final): success .751/.747; **imag/real reward 1.04** (control 1.17, R1 2.86: progress optimism gone); survival imagined .967 vs
+real .944; the remaining optimism is about falls *early-mid episode, at the obstacle*: t0=64 climb_up .73/.58, stones .54/.31, stairs_down .98/.84, rough .93/.84,
+t0=32 rough .89/.77, climb_up .98/.88; late in episodes (t0>=128) survival is now calibrated (the control was optimistic there). Model err@1/8/32 1.27/1.77/2.31,
+worst group feet_z 3.77; gradient tail p99.9/median 549 at H=32. -> next lever: fall-aware imagination (R1's learned continue + risk head) on top of D2.
 
 (R1 held-out: .676/.673 from the AMD log, recorded with its full diagnosis in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`; an earlier poll's .685/.691 was misread.) The original sandbox-6f0b runs of D1/R1/B1 are lost (last seen 0.602 / 0.694 / 0.723 at it 4500/4000/4500).
 The raw logs are in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`; the table above is the consolidated copy.
