@@ -1,4 +1,5 @@
 #!/bin/bash
+# ARCHIVED 2026-12-13 (dip-investigation script, Round 1; the dip is no longer a goal, paths/flags may be stale). See docs/HANDOFF.md.
 # Degradation experiments: N independent from-scratch runs, three per GPU (QOS: 3 GPUs per job; group limit left 2), in a single job (QOS allows 1 running job).
 #   sbatch --gres=gpu:2 slurm/dg_multi.sbatch
 #SBATCH --job-name=dg

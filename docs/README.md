@@ -13,4 +13,5 @@
 | `plan_quadruped_rgbd_parkour.md` | RGB-D parkour plan (Phase C) | historical, later phase |
 | `research_neurips2026_search_2026-12-12.md` | Literature search notes | historical |
 | `archive/` | Superseded roadmaps (2026-12-08, 2026-12-10) | archived |
-| `../tools/sb_setup.md` | Sandbox setup notes | current |
+| `../tools/sb_setup.md` | Sandbox setup procedure | current (rewritten 2026-12-13) |
+| `../slurm/archive/` | Dip-era sbatch scripts | archived |

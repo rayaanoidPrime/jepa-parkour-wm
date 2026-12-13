@@ -1,4 +1,5 @@
 #!/bin/bash
+# ARCHIVED 2026-12-13 (dip-investigation script, Round 2; the dip is no longer a goal, paths/flags may be stale). See docs/HANDOFF.md.
 # Round 2: curriculum hypothesis. A4 (curriculum off) was the only arm that held its level after iteration 6500.
 #   sbatch slurm/dg2_multi.sbatch
 #SBATCH --job-name=dg2

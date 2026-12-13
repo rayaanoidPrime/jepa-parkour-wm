@@ -1,4 +1,5 @@
 #!/bin/bash
+# ARCHIVED 2026-12-13 (dip-investigation script, Round 3; launch status UNKNOWN, may never have run; the dip is no longer a goal, paths/flags may be stale). See docs/HANDOFF.md.
 # Round 3: matched curriculum on/off pairs on fresh seeds (curriculum off held in rounds 1-2).
 #   sbatch slurm/dg3_multi.sbatch
 #SBATCH --job-name=dg3

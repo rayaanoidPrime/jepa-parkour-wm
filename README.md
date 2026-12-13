@@ -5,7 +5,7 @@
 Train a **JEPA-style world model** of a Unitree Go1 in MuJoCo MJX, and a **goal-reaching policy inside it** with
 imagined rollouts, on a grid of procedural terrains (stairs, slopes, boxes, rough ground, stepping stones, climbs,
 gaps) with a success-guided curriculum. It follows Terrain-Grounded Imagination (TGI) and SuperMimic: the policy
-learns by backpropagating through the frozen world model. The stack is JAX + MuJoCo MJX (MuJoCo Playground) on AMD
+learns by backpropagating through the learned world model (trained jointly, not frozen). The stack is JAX + MuJoCo MJX (MuJoCo Playground) on AMD
 MI300X under ROCm (bare-metal virtualenv, no container), Slurm for jobs, Weights & Biases for tracking.
 
 `docs/findings.md` is the log of what was tried and measured. Code for setups that were removed from this tree
@@ -28,7 +28,9 @@ Code map (`jpw/`): `tgi_env.py` (Go1Tiles env, per-episode respawn), `terrain_gr
 `goal_task.py` (pose integration, goal features, reward), `go1_state.py` (physical-state layout), `models.py`,
 `agent.py` (losses and updates), `replay.py`, `collect.py`, `train.py` (loop), `eval.py`, `curriculum.py`,
 `parallel.py` (multi-GPU), `randomize.py` (domain randomisation), `checkpoint.py`, `tracking.py` (W&B), `config.py`
-(presets, `--set a.b=value` overrides), `envs.py` (adapter that adds goal features, heightmap noise, contact flags).
+(presets, `--set a.b=value` overrides), `envs.py` (adapter that adds goal features, heightmap noise, contact flags),
+`mimic.py` (plain physical-state baseline agent, `agent=mimic`), `ppo.py` (model-free PPO baseline), `diagnose.py` (per-tile
+model/optimism diagnostics), `spec.py`, `tracker_eval.py`, `video.py`. Experiment arms: `tools/arms_ladder.py`, `tools/arms_failurebank.py`.
 
 ## Setup
 
@@ -37,6 +39,8 @@ Code map (`jpw/`): `tgi_env.py` (Go1Tiles env, per-episode respawn), `terrain_gr
 3. Once: `source ~/venvs/jpw/bin/activate && wandb login`.
 
 ## Running
+
+> Current practice (2026-12-13): 6k-iteration single-seed arms from `tools/arms_ladder.py`, launched with `slurm/amd_pair.sbatch` (AMD) or `tools/run_detached.sh` (molab), one overwritten checkpoint (`train.ckpt_overwrite=true`), held-out eval with `slurm/amd_eval.sbatch`. The commands below are the original generic ones; the 20k `tiles-long` run is historical. See `docs/HANDOFF.md`.
 
 ```bash
 # short check on real MJX envs (about a minute on one GPU)
@@ -51,11 +55,11 @@ sbatch --gres=gpu:2 --cpus-per-task=32 --mem=256G slurm/train.sbatch --preset ti
   train.wandb_group=tiles-long
 
 # evaluate a checkpoint: success per terrain type and level, and why episodes end
-sbatch slurm/eval.sbatch runs/tiles-long/ckpt_0010000.pkl
-[TYPES="stones gap"] sbatch slurm/eval_types.sbatch runs/tiles-long/ckpt_0010000.pkl   # only some tile types
+sbatch slurm/eval.sbatch runs/<run>/ckpt_final.pkl     # add --set env.terrain_seed=1 for held-out terrain
+[TYPES="stones gap"] sbatch slurm/eval_types.sbatch runs/<run>/ckpt_final.pkl   # only some tile types
 ```
 
-`train.resume=runs/<run>/ckpt_<it>.pkl` continues a run. Any config field can be overridden with
+`train.resume=runs/<run>/ckpt_<it>.pkl` continues a run (the replay buffer is not saved, so a resume starts with an empty buffer). Any config field can be overridden with
 `--set section.key=value` (see `jpw/config.py`). The `tiles` preset sets `env.pit_scale=0.2` (shallow pits made the gap
 tiles learnable) and `env.stones_share=0.05` (stepping stones stayed at ~0% success, so their default 25% share only
 wasted episodes).

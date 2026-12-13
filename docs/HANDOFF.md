@@ -131,13 +131,14 @@ train.iters=6000 train.seed=7 ac.pods=true ac.pods_eta=0.05 ac.pods_steps=4 ac.c
 earlier one (P2 sets `ac.cot_clip=3.0` and then `ac.cot_clip=0`).
 
 **Tests:** `tests/` (curriculum, goal task, grounded agent, parallel, pipeline, terrain grid; CPU). 47-48 tests passed at the
-2026-12-05 cleanup; they were **not re-run after** the 2026-12-10..13 changes (state_input, decoded_input, risk head, start draw,
-pred_hidden). Each new option was only smoke-tested on the GPU (60 iterations, finite losses, checkpoint saved).
+2026-12-05 cleanup. **Re-run on 2026-12-13 on the laptop (CPU, `.venv`): 43 passed, 19 skipped (4.5 min)**; the skips are the mujoco/playground
+pipeline and multi-device tests (mujoco is not installed locally), so those were NOT exercised on the 2026-12-10..13 changes (state_input, decoded_input,
+risk head, start draw, pred_hidden). Those options were only smoke-tested on the GPU (60 iterations, finite losses, checkpoint saved).
 
 **Other code:** `jpw/diagnose.py` (checkpoint diagnostics; `model_diag` **crashes for `wm.foot_feat > 0`** checkpoints),
 `jpw/tracker_eval.py`, `jpw/video.py`, `tools/summarize_evals.py`, `tools/select_checkpoint.py`, `tools/sync_to_hf.py`,
 `tools/run_detached.sh`, `tools/sandbox_setup.sh`, `slurm/*.sbatch` (`amd_pair.sbatch` runs two arms in one 2-GPU job with a final
-`wait`; `amd_eval.sbatch` runs held-out eval + diagnosis for `RUNS="..."`; `slurm/dg3_multi.sbatch` is an old round-3 script of unknown status).
+`wait`; `amd_eval.sbatch` runs held-out eval + diagnosis for `RUNS="..."`; the dip-era scripts `dg_multi`, `dg2_multi`, `dg3_multi` are in `slurm/archive/`; dg3's launch status is unknown).
 
 ---------------------------------------------------------------------------------------------------------------------------
 
@@ -162,7 +163,7 @@ Reach one with the bundled `marimo-pair` skill: `execute-code.sh --url https://s
 commands as script files (long arguments get truncated), long jobs with `subprocess.Popen(..., start_new_session=True)`, foreground
 sleeps are limited, the kernel caches imported modules (`importlib.reload`), logs contain progress-bar bytes (decode with
 `errors='replace'`). Fresh-sandbox setup: download and run `tools/sandbox_setup.sh /marimo` (builds `/marimo/ve5` with
-`jax[cuda12]==0.12.1`, mujoco 3.3.7, playground 0.0.5; clones the repo to `/marimo/jpw-repo`); ~10 min. Launch with
+unpinned `jax[cuda12]` (resolved to 0.12.1 on 2026-12-12), mujoco 3.3.7, playground 0.0.5; clones the repo to `/marimo/jpw-repo`); ~10 min. Launch with
 `bash tools/run_detached.sh NAME 0.3 -- /marimo/ve5/bin/python -u -m jpw.train <args> train.out_dir=/marimo/runs`
 (`XLA_PYTHON_CLIENT_MEM_FRACTION=0.3` -> at most ~3 runs plus nothing else; four processes OOM'd, an eval started beside 3 training
 runs OOM'd). Two processes cloning `mujoco_menagerie` at once crash one of them: stagger launches. First compile takes 8-10 min.
@@ -310,7 +311,7 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
   user's Claude session; the correct targets are in section 4.
 - **Unrecorded / lost:** original D1/R1/B1 on sb-6f0b; `jpw.diagnose` numbers for B1; per-tile imag/real reward split by quantity (never computed); T2/S model diagnostics;
   baseline held-out evals; seed replication of anything.
-- **Uncommitted:** `slurm/dg3_multi.sbatch` (old; committed with this handoff).
+- **Repo audit 2026-12-13:** see section 14.
 - **Memory notes** (the Claude auto-memory directory, not in the repo) cover cluster quirks, the reward-clip finding, poll format, the live sandbox and the second-seed rule.
 
 ---------------------------------------------------------------------------------------------------------------------------
@@ -368,3 +369,16 @@ to the user: SHAC 2204.07137, Suh et al. 2202.00817, Metz et al. 2111.05803, Dre
 3. Do not start a run before reading section 1 (rules) and section 4 (traps); stagger launches; one seed per arm; 6k iterations; no early kill; overwrite one checkpoint.
 4. After any run: held-out (seeds 1, 2) + `jpw.diagnose --late`, `docs/results/<descriptive>.txt`, commit, delete weak checkpoints, report in a table with curves.
 5. Keep this file current: change section 6 (table), 9 (state) and 10 (next steps) whenever something happens.
+
+---------------------------------------------------------------------------------------------------------------------------
+
+## 14. Repo audit (2026-12-13)
+
+Done: old roadmaps and dip-era sbatch scripts archived (`docs/archive/`, `slurm/archive/`) with banners; `tools/sb_setup.md` rewritten (the old procedure was obsolete);
+README updated (code map, current practice, stale `ckpt_0010000` paths, "frozen" wording); tests re-run (43 passed, 19 skipped, section 3); no secrets in tracked files
+(scanned for HF-token and sandbox-token patterns).
+Left as is, deliberately: `tools/sb_up.sh`, `sb_poll.sh`, `sb_watch.py`, `sb_sumr.py`, `log_diag.py` (legacy but harmless, they hard-code old sandbox paths);
+`slurm/train.sbatch`, `eval.sbatch`, `eval_types.sbatch` (still valid generic launchers); the exploration flags in `jpw/config.py` that the user later excluded
+(`ac.plan_*` MPPI, `ac.cut_eta`, `wm.foot_feat`) and `jpw/diagnose.py`'s foot_feat crash (not fixed); the overlapping `docs/results/jepa_round2_*` files from two sessions.
+Not in the repo and therefore not auditable: laptop papers folder, the AMD run directories (28 GB of old dip-era runs in `/mnt/data/rayaang/jpw_dg`), the HF repo contents,
+and the Claude auto-memory notes (outside the repo).
