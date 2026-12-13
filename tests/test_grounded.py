@@ -399,3 +399,12 @@ def test_world_model_shrink_and_perturb_mixes_with_a_fresh_init():
         np.testing.assert_allclose(np.asarray(a_), np.asarray(b_), rtol=1e-6, atol=1e-7)
     np.testing.assert_allclose(np.asarray(jax.tree_util.tree_leaves(ts0.wm_target)[0]),
                                np.asarray(jax.tree_util.tree_leaves(ts.wm_target)[0]))
+
+
+def test_newton_schulz_orthogonalises():
+    from jpw.agent import _newton_schulz
+
+    g = jax.random.normal(jax.random.PRNGKey(0), (64, 16))
+    o = _newton_schulz(g)
+    sv = jnp.linalg.svd(o, compute_uv=False)
+    assert float(sv.min()) > 0.5 and float(sv.max()) < 1.3   # Muon's quintic lands singular values in ~[0.7, 1.2]

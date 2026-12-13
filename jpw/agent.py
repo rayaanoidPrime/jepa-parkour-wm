@@ -85,15 +85,46 @@ def lambda_returns(rew, cont, values, gamma, lam):
     return rets
 
 
-def _scale_2d(updates, params=None):
-    """Muon update RMS -> Adam-like RMS (Moonlight: 0.2 * sqrt(max(fan_in, fan_out))), so Adam learning rates carry over."""
-    return jax.tree_util.tree_map(lambda u: u * (0.2 * np.sqrt(max(u.shape))) if u.ndim == 2 else u, updates)
+def _newton_schulz(g, steps: int = 5, eps: float = 1e-7):
+    """Approximate orthogonalisation U V^T of a 2-D matrix (Muon's quintic Newton-Schulz iteration, Jordan 2024)."""
+    a, b, c = 3.4445, -4.7750, 2.0315
+    x = g / (jnp.linalg.norm(g) + eps)
+    tr = x.shape[0] > x.shape[1]
+    if tr:
+        x = x.T
+    for _ in range(steps):
+        m = x @ x.T
+        x = a * x + (b * m + c * m @ m) @ x
+    return x.T if tr else x
+
+
+def scale_by_muon_adam(b2: float = 0.999, beta: float = 0.95) -> optax.GradientTransformation:
+    """Muon (Nesterov momentum, Newton-Schulz orthogonalised) on 2-D leaves, rescaled to Adam's update RMS
+    (Moonlight: 0.2 * sqrt(max(fan_in, fan_out))) so Adam learning rates carry over; Adam on every other leaf.
+    Self-contained (optax's contrib Muon changed its masking between 0.2.5 and 0.2.9)."""
+    adam = optax.scale_by_adam(b2=b2)
+
+    def init(params):
+        return (jax.tree_util.tree_map(jnp.zeros_like, params), adam.init(params))
+
+    def update(updates, state, params=None):
+        mu, ast = state
+        mu = jax.tree_util.tree_map(lambda m, g: beta * m + g, mu, updates)
+        au, ast = adam.update(updates, ast, params)
+
+        def leaf(g, m, a_):
+            if g.ndim != 2:
+                return a_
+            return _newton_schulz(g + beta * m) * (0.2 * np.sqrt(max(g.shape)))
+
+        return jax.tree_util.tree_map(leaf, updates, mu, au), (mu, ast)
+
+    return optax.GradientTransformation(init, update)
 
 
 def make_opt(t, lr, b2: float = 0.999):
     """train.optim / train.weight_decay. adam + no decay is exactly optax.adam (old checkpoints resume unchanged).
-    muon: Newton-Schulz-orthogonalised momentum on 2-D weight matrices (Dense kernels), rescaled to Adam's update RMS;
-    Adam on everything else (biases, LayerNorm, conv and vmapped ensemble kernels). weight_decay: decoupled, matrices only."""
+    muon: see scale_by_muon_adam. weight_decay: decoupled, weight matrices only."""
     wd = t.weight_decay
     if t.optim == "adam" and wd == 0:
         return optax.adam(lr, b2=b2)
@@ -103,11 +134,7 @@ def make_opt(t, lr, b2: float = 0.999):
         return optax.chain(optax.scale_by_adam(b2=b2), *decay, optax.scale_by_learning_rate(lr))
     if t.optim != "muon":
         raise ValueError(f"train.optim must be adam or muon, got {t.optim!r}")
-    from optax import contrib
-    muon = optax.chain(contrib.scale_by_muon(), optax.stateless(_scale_2d), *decay, optax.scale_by_learning_rate(lr))
-    adam = optax.chain(optax.scale_by_adam(b2=b2), optax.scale_by_learning_rate(lr))
-    return optax.multi_transform({"muon": muon, "adam": adam},
-                                 lambda p: jax.tree_util.tree_map(lambda x: "muon" if x.ndim == 2 else "adam", p))
+    return optax.chain(scale_by_muon_adam(b2=b2), *decay, optax.scale_by_learning_rate(lr))
 
 
 class Agent:
