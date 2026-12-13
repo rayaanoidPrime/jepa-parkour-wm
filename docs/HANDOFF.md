@@ -277,10 +277,8 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
    2026-12-13, none launched): (i) free: decoder reconstruction error per group on held-out data (does decode error explain D2 vs L2?); (ii) **D2 + fall-aware imagination**
    (`ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5`), flags only; (iii) fixed tile prior oversampling
    climb_up/stairs (needs an env knob like `stones_share`; not the adaptive curriculum, T1 hurt); (iv) finer policy-only heightmap near the robot (env change; also for stones);
-   (v) held-out 1,024-episode PPO/mimic evals for the real bar. Wait for the 12k seed-8 curve before a second seed of anything. Then put R2b/R2a (below) on top of D2 instead of R1: the gap to PPO is mainly
-   stairs_up (L2 .69-.74 vs PPO 1.00) and climb_up (.65 vs .82), the step-edge "blocked but imagined moving" case. If decoded input drops sharply, the decoder
-   readout is lossy: work on decoder accuracy (e.g. feet_z/feet_rel, which only `aux` holds) before D2. Also cheap and decisive: a 1,024-episode held-out PPO
-   eval (needs a PPO loader in `jpw.eval`): PPO's 0.870 is 256 episodes, one seed, and an identical-recipe run gave 0.818, so the real bar may be ~0.82-0.87.
+   (v) held-out 1,024-episode PPO/mimic evals for the real bar. Wait for the 12k seed-8 curve before a second seed of anything. R2a/R2b (progress fixes, items 2-3) are now LOW priority: D2's imag/real reward is 1.04.
+   PPO's 0.870 is 256 episodes, one seed, and an identical-recipe run gave 0.818, so the real bar may be ~0.82-0.87 (the PPO eval needs a loader in `jpw.eval`).
    M1 (bigger predictor) is demoted: L2 beats mimic with the current model, so model capacity is not the bottleneck.
 1. **Gap check, no GPU:** split R1's (and the control's) imagined/real reward gap by tile and by quantity (decoded linvel, integrated position, reward terms). Hypothesis [H]:
    the model predicts forward progress while the real robot is blocked at a step edge on stairs_up/climb_up/stones.
