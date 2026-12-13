@@ -61,6 +61,12 @@ stones .72 vs .30 at 192, stairs_up .76 vs .61 at 192), `feet_z` the worst-predi
 | `jepa_control_decodedinput_seed7` D1 (rerun) | latent + decoded state as policy input | .007 .379 .293 .617 .641 .619 .655 .642 .516 .545 **.408** | .505/.494 (other log .493) | collapsed late; imag/real reward 2.43 |
 | `jepa_control_failurebank25_seed7` B1 (AMD rerun) | wm.bank_frac=0.25 | .004 .095 .398 .601 .664 .356 .612 .622 .577 .592 **.686** | **not yet run** (job 7872 pending) | unknown |
 
+| **`jepa_ladder_D2_decodedonly_jepaloss_seed7` D2** (sb-48a7) | L2 settings + `ac.decoded_only`: policy reads decode(encode(obs)) (no exact state), not the latent | .345 .605 .716 .720 .762 .724 .774 .768 .742 .762 **.789** (last-3 .764) | **.780/.785 (mean .783)** | **best non-exact-state JEPA agent**: +3.8 over the control, -3.9 vs L2; seed 8 + 12k run follow |
+
+**D2 held-out per tile (seeds 1/2):** stairs_down .80/.82 stairs_up .71/.79 boxes .89/.82 rough .85/.78 slopes/flat .99-1.00 stones .03/.03 climb_up .38/.40
+climb_down .93/.95 gap .89/.93; ENDEDBY tilt .09/.08 belly .15/.15, timeouts 78%. Against the control (held-out): stairs_up +.29 (.46 -> .75), rough +.07, boxes +.01;
+climb_up unchanged (.38 -> .39) and now the largest gap to PPO (.82). Against L2: similar on stairs_up/rough/boxes, but climb_up .39 vs .65.
+
 (R1 held-out: .676/.673 from the AMD log, recorded with its full diagnosis in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`; an earlier poll's .685/.691 was misread.) The original sandbox-6f0b runs of D1/R1/B1 are lost (last seen 0.602 / 0.694 / 0.723 at it 4500/4000/4500).
 The raw logs are in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`; the table above is the consolidated copy.
 

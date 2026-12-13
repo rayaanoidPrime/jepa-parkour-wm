@@ -247,3 +247,18 @@ R1 diagnosis (jpw.diagnose --late, ckpt_final, it 5999, training terrain):
 B1 = wm.bank_frac=0.25 wm.bank_per_type=2048
 In-run curve: 500 .004  1000 .095  1500 .398  2000 .601  2500 .664  3000 .356  3500 .612  4000 .622  4500 .577  5000 .592  5500 .686 (last)
 Finished (job 7816), ckpt_final saved. Held-out eval and diagnosis NOT available: AMD job 7872 was PENDING (reason: Priority) at the last check.
+
+=== D2 jepa_ladder_D2_decodedonly_jepaloss_seed7 (molab sb-48a782282cbb3f82, commit 884e577, 2026-12-13) ===
+Args: tools/arms_ladder.py D2 (= L2 + ac.decoded_only=true) train.out_dir=/marimo/runs. Finished 6000 its, no Traceback/NaN. HF: rayaanoidpr/jpw-runs/jepa_ladder_D2_.../
+EVAL it=500 .345 | 1000 .605 | 1500 .716 | 2000 .720 | 2500 .762 | 3000 .724 | 3500 .774 | 4000 .768 | 4500 .742 | 5000 .762 | 5500 .789 (best). last-3 mean .764
+Held-out (ckpt_final, 1024 eps, num_envs 256):
+== terrain_seed 1
+EVAL episodes=1024  return=156.2  length=330.6  final_dist_m=0.3132  goal_success_rate=0.7803  timeout_frac=0.7812
+ENDED-BY tilt=0.09  belly=0.15  fell=0.00  left_tile=0.00  base_done=0.00
+TYPES  stairs_down=0.80(96)  stairs_up=0.71(96)  boxes=0.89(94)  rough=0.85(98)  slope_down=0.99(92)  slope_up=1.00(102)  flat=0.99(108)  stones=0.03(88)  climb_up=0.38(82)  climb_down=0.93(88)  gap=0.89(80)
+LEVELS L0=0.92(111)  L1=0.86(107)  L2=0.93(100)  L3=0.78(107)  L4=0.76(87)  L5=0.78(94)  L6=0.81(104)  L7=0.69(117)  L8=0.62(110)  L9=0.66(87)
+== terrain_seed 2
+EVAL episodes=1024  return=157.1  length=331.9  final_dist_m=0.3084  goal_success_rate=0.7852  timeout_frac=0.7852
+ENDED-BY tilt=0.08  belly=0.15  fell=0.00  left_tile=0.00  base_done=0.00
+TYPES  stairs_down=0.82(96)  stairs_up=0.79(96)  boxes=0.82(94)  rough=0.78(98)  slope_down=1.00(92)  slope_up=1.00(102)  flat=1.00(108)  stones=0.03(88)  climb_up=0.40(82)  climb_down=0.95(88)  gap=0.93(80)
+LEVELS L0=0.92(111)  L1=0.87(107)  L2=0.90(100)  L3=0.78(107)  L4=0.72(87)  L5=0.79(94)  L6=0.79(104)  L7=0.71(117)  L8=0.71(110)  L9=0.64(87)
