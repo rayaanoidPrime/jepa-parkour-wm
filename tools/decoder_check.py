@@ -51,8 +51,9 @@ def main(argv=None):
         e2 = ((dec - exact) / nom) ** 2                                     # [n, P]
         tail = [obs[..., 81:93], obs[..., gs.CONTACT]]
         ext = agent.ext_features(obs, hm)
-        a_dec = jnp.tanh(agent.actor.apply(actor_p, jnp.concatenate([dec / sd] + tail + [ext], -1))[0])
-        a_ex = jnp.tanh(agent.actor.apply(actor_p, jnp.concatenate([exact / sd] + tail + [ext], -1))[0])
+        # the policy-input path (ac.mask_feet_z zeroes the absolute foot heights for both)
+        a_dec = jnp.tanh(agent.actor.apply(actor_p, jnp.concatenate([agent._mask_fz(dec / sd)] + tail + [ext], -1))[0])
+        a_ex = jnp.tanh(agent.actor.apply(actor_p, jnp.concatenate([agent._mask_fz(exact / sd)] + tail + [ext], -1))[0])
         da2 = jnp.mean((a_dec - a_ex) ** 2, -1)                             # [n]
         nxt = env.step(state, a_dec)
         m = alive.astype(jnp.float32)
