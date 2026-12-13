@@ -239,9 +239,13 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 ## 9. Current state, uncertainties, and a warning
 
-- **D2 seed 7 FINISHED (held-out .780/.785, best non-exact-state agent; RESULTS 2.2).** **Running (since ~17:10 2026-12-13): `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8`**
-  on molab sandbox `sb-48a782282cbb3f82` (D2 args + `train.seed=8 train.iters=12000`; doubles as D2's second seed and the longer run, user's choice; ~4-5 h),
-  with `tools/sync_to_hf.py` uploading log and checkpoints to `rayaanoidpr/jpw-runs` every 600 s (D2 seed 7's ckpts and log are there too). A 6k seed-8 run
+- **D2 seed 7 FINISHED (held-out .780/.785, best non-exact-state agent; RESULTS 2.2).** **Running on molab sandbox `sb-48a782282cbb3f82`** (3 runs = the
+  GPU's limit at mem fraction 0.3; each with `tools/sync_to_hf.py` to `rayaanoidpr/jpw-runs` every 600 s; D2 seed 7's ckpts and log are there too):
+  `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` (since ~17:10, D2 + `train.seed=8 train.iters=12000`: D2's second seed and the longer run);
+  `jepa_ladder_D2R_decodedonly_fallaware_seed7` (since ~17:25, D2 + R1's fall-aware flags + `wm.cont_coef=1`); `jepa_ladder_D2F_decodedonly_nofeetz_seed7`
+  (since ~17:50, D2 with absolute foot height dropped from decoder loss and policy input, from the decoder check). **Queued (launch when a slot frees,
+  user-approved order):** D2T (`tools/arms_ladder.py D2T`, fixed tile boost), then the finer policy-only heightmap arm (not yet coded), then held-out PPO/mimic
+  evals (needs a PPO loader and AMD, unreachable on 2026-12-13 ~17:00). A 6k seed-8 run
   was started and stopped at the user's request a few minutes in (`runs/jepa_ladder_D2_decodedonly_jepaloss_seed8`, near-empty, can be ignored). Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
   (built fresh; jax 0.12.1, mujoco 3.3.7), runs `/marimo/runs`, logs `/marimo/logs`. `/marimo/jpw-repo` and `/marimo/ve5` on this sandbox are broken root-owned
   leftovers (no .git, no python): do not use them. HF token placed at `/marimo/.hf_token` (mode 600) with the user's approval for this sandbox; remove it when done.
@@ -274,7 +278,8 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
    (R1 and B1 on AMD) per the standing rule, commit.
 0b. **D2 is the new base (held-out .783 vs control .745, L2 .822).** Its losses are belly/tilt terminations at the obstacle (climb_up .39, stairs, rough, boxes);
    progress optimism is gone (imag/real reward 1.04) and survival is optimistic early-mid episode on climb_up/stones/stairs_down/rough. Ranked next (proposed to the user
-   2026-12-13, none launched): (i) free: decoder reconstruction error per group on held-out data (does decode error explain D2 vs L2?); (ii) **D2 + fall-aware imagination**
+   2026-12-13; (i), (ii) and D2F launched, see section 9): (i) DONE, `tools/decoder_check.py`: all decoded groups are within 0.2-0.5 nominal except `feet_z`
+   (absolute world foot height, unobservable: 9 cm RMS, 22 cm on stairs_down), which shifts actions by 0.05 rms -> arm D2F; (ii) **D2 + fall-aware imagination**
    (`ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5`), flags only; (iii) fixed tile prior oversampling
    climb_up/stairs (needs an env knob like `stones_share`; not the adaptive curriculum, T1 hurt); (iv) finer policy-only heightmap near the robot (env change; also for stones);
    (v) held-out 1,024-episode PPO/mimic evals for the real bar. Wait for the 12k seed-8 curve before a second seed of anything. R2a/R2b (progress fixes, items 2-3) are now LOW priority: D2's imag/real reward is 1.04.
