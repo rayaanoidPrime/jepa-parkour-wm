@@ -29,8 +29,9 @@ random tiles (boxes, rough ground, stones); the tile families are the same as in
   stones, rough, boxes). One arm (R1: learned continue + risk head) removed the *fall* optimism, yet success stayed ~0.68
   because ~70% of its episodes now *time out* alive; the remaining gap is **progress optimism** (imagined reward 2.86x the real
   reward) [M]. Stones is ~0 for every agent we have (PPO 0.02, mimic 0.04) [M].
-- **Open next steps (not run):** R2a pessimistic reward (min of analytic and learned reward), R2b progress supervision, M1 bigger
-  predictor, a per-tile gap check first; see section 10.
+- **Open next steps:** D2 first (policy reads the model's decoded state; its no-training test, job 7873, is queued on AMD), then R2b progress
+  supervision / R2a pessimistic reward on top of D2, a held-out PPO eval for the real bar; see section 10. Note: the control's encoder reads the
+  privileged observation block, so the latent control is not information-poorer than L1/L2 (section 9).
 - **Be careful:** another agent session was acting on the same repo and machines on 2026-12-12/13 (section 9).
 
 ---------------------------------------------------------------------------------------------------------------------------
@@ -238,15 +239,25 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 ## 9. Current state, uncertainties, and a warning
 
-- **Nothing is known to be running.** Last confirmed: AMD job 7816 (R1+B1) COMPLETED; job 7823 (an `amd_eval` I did not submit) COMPLETED; job 7872 (B1 held-out
-  eval + diagnosis, submitted by me on 2026-12-13) PENDING; job 7873 (`slurm/amd_eval_decoded.sbatch` on L3 `ckpt_best`: exact vs
-  `ac.decoded_only` input, held-out seeds 1/2, log `logs/heldout_decoded_jepa_ladder_L3_stateinput_fulljepa_seed7_ckpt_best.log`) PENDING behind it. Sandbox sb-1de7 idle and unreachable for ~3 polls; sb-6f0b and older gone.
+- **Nothing of ours is running (poll 2026-12-13 ~16:00).** All round-2 runs are finished and recorded: AMD job 7808 (N1+P1) COMPLETED 2026-12-12, P1 ran
+  without a crash; job 7816 (R1+B1) COMPLETED; job 7823 (an `amd_eval` I did not submit) COMPLETED. **Queued (PENDING, Priority; all 8 GPUs of node `iisc`
+  held by other users at the poll):** job 7872 = B1 held-out eval + diagnosis (`logs/heldout_jepa_control_failurebank25_seed7.log`, `logs/diag_..._seed7.log`);
+  job 7873 = **D2-eval** (`slurm/amd_eval_decoded.sbatch` on L3 `ckpt_best`: exact-state vs `ac.decoded_only` input, held-out seeds 1/2, log
+  `logs/heldout_decoded_jepa_ladder_L3_stateinput_fulljepa_seed7_ckpt_best.log`), behind 7872 (QOS: one running job per user). No molab sandbox is live:
+  sb-1de7 unreachable, sb-6f0b and older gone; the user pastes URL + token for a new one.
 - **Another agent session is active.** Evidence: on 2026-12-12 someone launched `jepa_control_decodedinput_seed7` on sb-1de7 (with an HF sync) that I did not,
   wrote `heldout_P2.log`/`heldout_D1.log` and deleted P2's checkpoints, submitted AMD job 7823, and pushed result commits `9e1162d` and `1a0ce23` (P2, D1) before my own push.
   Same git author. It may be the user running a second terminal. Before any destructive action or push: `git fetch && git log HEAD..origin/main`, `ls` run dirs,
   and prefer asking the user. Some raw result sections therefore overlap (P2 and D1 appear twice in `raw_4_*`).
-- **A cron poll prompt is stale.** The user's scheduled "Poll the live machines" prompt still names sb-6f0b, job 7808 and the 2026-12-10 plan. It exists only in the
-  user's Claude session; the correct targets are in section 4.
+- **Poll prompt replaced 2026-12-13.** The stale cron poll (sb-6f0b, job 7808, the 2026-12-10 plan) was deleted; a new session-only cron (minutes 17 and 47
+  of every hour) polls AMD jobs 7872/7873, tells the poller to read this section first, and asks the user before launching D2. It dies with the Claude
+  session; a new session must recreate it if wanted.
+- **Policy-input finding (2026-12-13, [M] from code):** the encoder reads the full 176-d observation *including the 123-d noise-free privileged block*
+  (`models.py` `ObsEncoder`, `go1_state.py` layout), so the "latent" control is not a non-privileged policy: it has the same information as L1/L2's exact
+  state except the aux-only foot positions. L3 and the control differ only in policy input. Hypothesis [H]: the 7-8 point gap is the latent
+  *representation* (non-stationary encoder, imagined latents off the encoder manifold beyond K=8), not information. Flag `ac.decoded_only` (commit
+  `76b7489`, with `ac.state_input`) makes the real-env input decode(encode(obs)), the same quantity imagination already feeds the actor; arm D2 =
+  L2 settings + that flag. A truly deployable policy would need an encoder on the noisy 48-d proprio + history + heightmap only; that applies to every arm.
 - **Unrecorded / lost:** original D1/R1/B1 on sb-6f0b; `jpw.diagnose` numbers for B1 (job 7872 pending); per-tile imag/real reward split by quantity (never computed); T2/S model diagnostics;
   baseline held-out evals; seed replication of anything.
 - **Repo audit 2026-12-13:** see section 14.
@@ -258,6 +269,12 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 
 0. **Housekeeping first:** check job 7872; when B1's held-out + diagnosis finish, append them to `docs/results/raw_4_control_era_2026-12-11_to_13.txt` and `docs/RESULTS.md` (R1 is already recorded), delete weak checkpoints
    (R1 and B1 on AMD) per the standing rule, commit.
+0b. **D2 (top priority, recommended 2026-12-13):** read job 7873. If L3 with decoded input is close to its exact-input score (~0.79), ask the user to launch the D2
+   6k run (`python tools/arms_ladder.py D2`; expected ~L2's 0.82, above mimic). Then put R2b/R2a (below) on top of D2 instead of R1: the gap to PPO is mainly
+   stairs_up (L2 .69-.74 vs PPO 1.00) and climb_up (.65 vs .82), the step-edge "blocked but imagined moving" case. If decoded input drops sharply, the decoder
+   readout is lossy: work on decoder accuracy (e.g. feet_z/feet_rel, which only `aux` holds) before D2. Also cheap and decisive: a 1,024-episode held-out PPO
+   eval (needs a PPO loader in `jpw.eval`): PPO's 0.870 is 256 episodes, one seed, and an identical-recipe run gave 0.818, so the real bar may be ~0.82-0.87.
+   M1 (bigger predictor) is demoted: L2 beats mimic with the current model, so model capacity is not the bottleneck.
 1. **Gap check, no GPU:** split R1's (and the control's) imagined/real reward gap by tile and by quantity (decoded linvel, integrated position, reward terms). Hypothesis [H]:
    the model predicts forward progress while the real robot is blocked at a step edge on stairs_up/climb_up/stones.
 2. **R2a pessimistic reward** [H]: imagined reward = min(analytic reward, symexp(learned reward head)). The reward head regresses the *real* reward
