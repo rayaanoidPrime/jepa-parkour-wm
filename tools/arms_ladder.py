@@ -59,6 +59,8 @@ ARMS = {
     # per-rollout cap at 10x the batch median in place of the per-step clip
     "P2": ("jepa_control_startdraw_rolloutcap_seed7",
            f"{FULL} ac.start_draw=8 ac.rollout_cap=10 ac.cot_clip=0"),
+    # capacity probe: only the latent dynamics (and ensemble members) get bigger; encoder, heads, policy unchanged
+    "M1": ("jepa_control_bigpredictor_seed7", f"{FULL} wm.pred_hidden=2048 wm.pred_depth=4"),
     "S": ("jepa_control_allfixes_seed7",
           f"{FULL} ac.decoded_input=true ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 "
           "ac.risk_penalty=0.5 wm.foot_feat=5 wm.foot_res=0.05 ac.edge_penalty=0.05 env.curriculum=true "

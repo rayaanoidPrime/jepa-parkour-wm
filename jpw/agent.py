@@ -106,7 +106,7 @@ class Agent:
         self.wm = WorldModel(
             w.latent_dim, w.hidden, w.depth, cnn_channels=w.cnn_channels, contact_dim=spec.contact_dim,
             phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)) + 4 * w.foot_feat**2, ens_size=w.ens,
-            risk=w.risk_loss_coef > 0,
+            risk=w.risk_loss_coef > 0, pred_hidden=w.pred_hidden, pred_depth=w.pred_depth,
         )
         self.ext_dim = gt.GOAL_FEAT_DIM + int(np.prod(spec.hmap_shape))
         self.state_input = cfg.ac.state_input

@@ -36,6 +36,8 @@ class WMCfg:
     latent_dim: int = 256
     hidden: int = 512
     depth: int = 3
+    pred_hidden: int = 0           # latent-dynamics (predictor + ensemble members) width, 0 = hidden
+    pred_depth: int = 0            # latent-dynamics depth, 0 = depth
     pred_horizon: int = 8          # K: open-loop latent prediction steps for the JEPA loss
     target_ema: float = 0.995      # EMA rate of the target encoder
     var_coef: float = 1.0          # VICReg variance term (anti-collapse)

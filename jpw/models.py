@@ -80,16 +80,19 @@ class WorldModel(nn.Module):
     tf_dim: int
     ens_size: int = 0   # extra one-step latent predictors whose disagreement measures model uncertainty
     risk: bool = False  # risk head: P(a fall within the next k steps | z, a)
+    pred_hidden: int = 0  # width / depth of the latent dynamics (and ensemble members) only; 0 = same as hidden / depth
+    pred_depth: int = 0
 
     def setup(self):
         self.encoder = ObsEncoder(self.hidden, self.depth, self.latent_dim, self.cnn_channels)
-        self.dynamics = MLP(self.hidden, self.depth, self.latent_dim)
+        ph, pd = self.pred_hidden or self.hidden, self.pred_depth or self.depth
+        self.dynamics = MLP(ph, pd, self.latent_dim)
         self.dyn_norm = nn.LayerNorm()
         self.reward_head = MLP(self.hidden, 2, 1)
         self.cont_head = MLP(self.hidden, 2, 1)
         self.contact_head = MLP(self.hidden, 2, self.contact_dim)
         self.phys_head = MLP(self.hidden, 2, self.phys_dim)
-        self.ens = [MLP(self.hidden, self.depth, self.latent_dim) for _ in range(self.ens_size)]
+        self.ens = [MLP(ph, pd, self.latent_dim) for _ in range(self.ens_size)]
         if self.risk:
             self.risk_head = MLP(self.hidden, 2, 1)
 
