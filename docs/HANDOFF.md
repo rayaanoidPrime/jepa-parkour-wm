@@ -242,9 +242,9 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
 - **D2 seed 7 FINISHED (held-out .780/.785, best non-exact-state agent; RESULTS 2.2).** **Running on molab sandbox `sb-48a782282cbb3f82`** (3 runs = the
   GPU's limit at mem fraction 0.3; each with `tools/sync_to_hf.py` to `rayaanoidpr/jpw-runs` every 600 s; D2 seed 7's ckpts and log are there too):
   `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` (since ~17:10, D2 + `train.seed=8 train.iters=12000`: D2's second seed and the longer run; in-run curve
-  peaked .856/.857 at it 5500/6000, last-3 at 6k .838, then slid to .70 by it 10000: the late dip is back on a long run; evaluate `ckpt_best` (it 6000) too);
-  `jepa_ladder_D2T_decodedonly_tileboost_seed7` (since ~20:15). **Finished:** D2F (held-out .708, worse than D2; RESULTS 2.2) and D2R (curve peaked .796 at it
-  3000, ended .717; held-out eval + diagnosis chain running).
+  peaked .856/.857 at it 5500/6000, last-3 at 6k .838, then COLLAPSED: .740 .761 .715 .737 .701 .689 .629 .588 by it 11500: the late dip is back on a long run.
+  FINISHED ~22:50; eval chain running (held-out seeds 1/2 of `ckpt_best` = it 6000 AND `ckpt_final`, then diagnose on both; `/marimo/eval_D2_12k.sh`).
+  Running: `jepa_ladder_D2T_decodedonly_tileboost_seed7` (since ~20:15). **Finished and recorded:** D2F (held-out .708) and D2R (held-out .760; climb_up .72 but stairs_up .29).
   **AMD job 7883 (PENDING):** evals only, 1 GPU: PPO and mimic baselines at 1,024 episodes on terrain seeds 0/1/2 (`jpw.eval` loads PPO checkpoints via `load_any`).
   Job 7879 (D2T + evals) was cancelled when D2T moved to the sandbox; 7882 (same evals on 2 GPUs) cancelled for 7883. Next: D2H (finer policy-only heightmap; not coded, propose design). A 6k seed-8 run
   was started and stopped at the user's request a few minutes in (`runs/jepa_ladder_D2_decodedonly_jepaloss_seed8`, near-empty, can be ignored). Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
