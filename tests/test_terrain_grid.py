@@ -95,3 +95,15 @@ def test_pit_scale_makes_pits_shallow_and_stones_share_overrides_the_prior():
     assert abs(p1[i] - 0.05) < 1e-9 and abs(p1.sum() - 1) < 1e-9
     others = np.delete(np.arange(len(tg.TYPES)), i)
     np.testing.assert_allclose(p1[others] / p1[others].sum(), p0[others] / p0[others].sum())  # relative shares kept
+
+
+def test_type_boost_scales_the_prior_and_keeps_stones_share():
+    base = tg.TerrainGrid(seed=0, stones_share=0.05).prior()
+    g = tg.TerrainGrid(seed=0, stones_share=0.05, type_boost="climb_up:3,rough:2")
+    p = g.prior()
+    i_c, i_r, i_f, i_s = (g.types.index(t) for t in ("climb_up", "rough", "flat", "stones"))
+    assert abs(p.sum() - 1.0) < 1e-9 and abs(p[i_s] - 0.05) < 1e-9
+    assert abs((p[i_c] / p[i_f]) / (base[i_c] / base[i_f]) - 3.0) < 1e-9
+    assert abs((p[i_r] / p[i_f]) / (base[i_r] / base[i_f]) - 2.0) < 1e-9
+    with pytest.raises(ValueError):
+        tg.TerrainGrid(seed=0, type_boost="nosuchtile:2")

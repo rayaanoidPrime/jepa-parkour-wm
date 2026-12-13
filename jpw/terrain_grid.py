@@ -163,13 +163,25 @@ def make_tile(kind: str, u: float, rng: np.random.Generator, pit: float = 1.0) -
     return _TILES[kind](u, rng, pit)
 
 
+def parse_type_boost(spec: str, types: tuple) -> dict:
+    """'climb_up:3,rough:2' -> {'climb_up': 3.0, 'rough': 2.0}; unknown types or non-positive factors are errors."""
+    out = {}
+    for item in filter(None, (s.strip() for s in spec.split(","))):
+        name, _, val = item.partition(":")
+        if name not in types or not val or float(val) <= 0:
+            raise ValueError(f"bad env.type_boost entry {item!r} (want type:factor > 0, types {types})")
+        out[name] = float(val)
+    return out
+
+
 class TerrainGrid:
     """num_levels rows (y) x len(types) columns (x) of tiles in one heightfield."""
 
     def __init__(self, seed: int = 0, num_levels: int = NUM_LEVELS, types: tuple = TYPES, pit: float = 1.0,
-                 stones_share: float = 0.0):
+                 stones_share: float = 0.0, type_boost: str = ""):
         rng = np.random.default_rng(seed)
         self.types, self.num_levels, self.stones_share = tuple(types), num_levels, stones_share
+        self.type_boost = parse_type_boost(type_boost, self.types)
         self.nrow, self.ncol = num_levels * NS, len(self.types) * NS
         self.elev = np.zeros((self.nrow, self.ncol), np.float32)
         self.centre_z = np.zeros((num_levels, len(self.types)), np.float32)
@@ -190,8 +202,10 @@ class TerrainGrid:
         return (cell % nt) * TILE + TILE / 2, (cell // nt) * TILE + TILE / 2
 
     def prior(self) -> np.ndarray:
-        """Share of episodes per terrain type; `stones_share` > 0 overrides the stepping stones' share."""
-        p = np.asarray([PRIOR[t] for t in self.types], np.float64)
+        """Share of episodes per terrain type; `type_boost` multiplies the listed types' shares, then `stones_share` > 0
+        overrides the stepping stones' share (the other types keep their relative shares)."""
+        boost = getattr(self, "type_boost", {})
+        p = np.asarray([PRIOR[t] * boost.get(t, 1.0) for t in self.types], np.float64)
         p = p / p.sum()
         if self.stones_share > 0 and "stones" in self.types:  # the other types keep their relative shares
             i = self.types.index("stones")

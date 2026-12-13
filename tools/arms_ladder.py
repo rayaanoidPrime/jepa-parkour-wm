@@ -56,6 +56,10 @@ ARMS = {
     # (R1) a fall fix should turn into success rather than timeouts.
     "D2R": ("jepa_ladder_D2R_decodedonly_fallaware_seed7",
             f"{L2} ac.decoded_only=true wm.cont_coef=1 ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),
+    # D2T: D2 + a FIXED tile prior that oversamples D2's weak tiles (held-out climb_up .39, stairs_up .75, stairs_down .81, rough .82, boxes .86).
+    # Not the success-guided curriculum (T1 hurt: its moving mix). Evaluation stays uniform over tiles.
+    "D2T": ("jepa_ladder_D2T_decodedonly_tileboost_seed7",
+            f"{L2} ac.decoded_only=true env.type_boost=climb_up:3,rough:2,stairs_up:1.5,stairs_down:1.5,boxes:1.5"),
     "D1": ("jepa_control_decodedinput_seed7", f"{FULL} ac.decoded_input=true"),   # policy reads latent + the model's decoded physical state + prev action + contacts
     "R1": ("jepa_control_riskhead_learnedcont_seed7",                             # fall-aware imagination: learned continue (fall x10) + risk head + imagined-reward penalty
            f"{FULL} ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),

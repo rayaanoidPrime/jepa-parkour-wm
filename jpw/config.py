@@ -17,6 +17,9 @@ class EnvCfg:
     hmap_noise: float = 0.0
     pit_scale: float = 1.0         # depth multiplier of the stepping stones' / gap's pits (1 = 0.8-1.5 m)
     stones_share: float = 0.0      # share of episodes on stepping stones (0 = the default prior, 0.25)
+    # fixed (not success-guided) multipliers on the training tile-type prior, e.g. "climb_up:3,rough:2"; applied before stones_share.
+    # Evaluation is uniform over tiles regardless (jpw.eval), so this only changes what the agent trains on.
+    type_boost: str = ""
     goal_rate_weight: float = -0.01   # action-rate penalty of the goal reward (TGI-G1 uses -0.1)
     cmd_mode: int = 0              # 0 = goal task; 1 = velocity-command tracking task (low-level tracker for the hierarchy)
                                    # 2 = hierarchy: 3-d command action through the frozen tracker `tracker_ckpt`

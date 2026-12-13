@@ -64,7 +64,7 @@ _SCENE_XML = """<mujoco model="go1 tiles scene">
 
 
 def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, stones_share: float = 0.0,
-              cmd_mode: int = 0, tracker_ckpt: str = ""):
+              cmd_mode: int = 0, tracker_ckpt: str = "", type_boost: str = ""):
     """Returns (unwrapped Go1Tiles env, TerrainGrid). cmd_mode=1: velocity-command tracking task (random commands,
     Playground joystick reward, same terrain) used to train the low-level tracker of the hierarchy.
     cmd_mode=2: hierarchy. The 3-d action is a velocity command (vx, vy, wz); a frozen tracker (`tracker_ckpt`, a
@@ -76,7 +76,7 @@ def build_env(seed: int = 0, goal_rate_weight: float = -0.01, pit: float = 1.0, 
 
     from jpw.goal_task import GoalReward
 
-    grid = tg.TerrainGrid(seed, pit=pit, stones_share=stones_share)
+    grid = tg.TerrainGrid(seed, pit=pit, stones_share=stones_share, type_boost=type_boost)
     field = tg.TerrainField(grid)
     prior_cell = np.tile(grid.prior(), grid.num_levels).astype(np.float32)  # type prior spread over levels
     prior_cell = jnp.asarray(prior_cell / prior_cell.sum())
