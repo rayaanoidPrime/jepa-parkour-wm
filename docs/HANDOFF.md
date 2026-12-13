@@ -243,9 +243,10 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
   GPU's limit at mem fraction 0.3; each with `tools/sync_to_hf.py` to `rayaanoidpr/jpw-runs` every 600 s; D2 seed 7's ckpts and log are there too):
   `jepa_ladder_D2_decodedonly_jepaloss_12k_seed8` (since ~17:10, D2 + `train.seed=8 train.iters=12000`: D2's second seed and the longer run);
   `jepa_ladder_D2R_decodedonly_fallaware_seed7` (since ~17:25, D2 + R1's fall-aware flags + `wm.cont_coef=1`); `jepa_ladder_D2F_decodedonly_nofeetz_seed7`
-  (since ~17:50, D2 with absolute foot height dropped from decoder loss and policy input, from the decoder check). **Queued (launch when a slot frees,
-  user-approved order):** D2T (`tools/arms_ladder.py D2T`, fixed tile boost), then the finer policy-only heightmap arm (not yet coded), then held-out PPO/mimic
-  evals (needs a PPO loader and AMD, unreachable on 2026-12-13 ~17:00). A 6k seed-8 run
+  (since ~17:50, D2 with absolute foot height dropped from decoder loss and policy input, from the decoder check).
+  **AMD job 7879 (PENDING since ~18:30, `slurm/amd_arm_plus_evals.sbatch`):** D2T (`tools/arms_ladder.py D2T`, fixed tile boost) on GPU 0 + 1,024-episode evals of
+  the PPO and mimic baselines on terrain seeds 0/1/2 on GPU 1 (`jpw.eval` now loads PPO checkpoints, `load_any`; verified on AMD). If a sandbox slot frees first,
+  D2T moves there and 7879 is replaced by an evals-only job (`ARM=` empty). Next after that: the finer policy-only heightmap arm D2H (not coded; propose design). A 6k seed-8 run
   was started and stopped at the user's request a few minutes in (`runs/jepa_ladder_D2_decodedonly_jepaloss_seed8`, near-empty, can be ignored). Sandbox layout: repo `/marimo/jpw`, venv `/marimo/ve6`
   (built fresh; jax 0.12.1, mujoco 3.3.7), runs `/marimo/runs`, logs `/marimo/logs`. `/marimo/jpw-repo` and `/marimo/ve5` on this sandbox are broken root-owned
   leftovers (no .git, no python): do not use them. HF token placed at `/marimo/.hf_token` (mode 600) with the user's approval for this sandbox; remove it when done.
