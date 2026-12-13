@@ -99,8 +99,14 @@ def load_any(path: str):
     {it, env_steps, ts: PPOState, cfg}; the PPO policy reads the noisy proprio, goal features and heightmap)."""
     import pickle
 
+    class _Unpickler(pickle.Unpickler):  # jpw.ppo runs as `python -m jpw.ppo`, so its classes were pickled as __main__.X
+        def find_class(self, module, name):
+            if module == "__main__":
+                module = "jpw.ppo"
+            return super().find_class(module, name)
+
     with open(path, "rb") as f:
-        blob = pickle.load(f)
+        blob = _Unpickler(f).load()
     if "version" in blob:
         return checkpoint.load(path)
     from types import SimpleNamespace
