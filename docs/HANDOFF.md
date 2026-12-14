@@ -245,7 +245,8 @@ that "model side is the problem" in general (R1 shows a calibrated survival mode
   peaked .856/.857 at it 5500/6000, then COLLAPSED (.588 by it 11500). **Recorded: `ckpt_best` (it 6000) held-out .8535/.8467 (mean .850) = best JEPA number;
   `ckpt_final` .549/.541** (tilt .37, imag/real reward 2.24): the late dip is back on long runs, so keep the best checkpoint / stop near 6k.
   **D2T FINISHED and recorded:** held-out ckpt_best (it 3000) .836, ckpt_final .820 (D2 seed 7 .783).
-  **Running: D2H** `jepa_ladder_D2H_decodedonly_finehm_seed7` (`ac.fine_hm`, commit `8ebabbd`), with HF sync; **D2M** (Muon) and **D2W** (AdamW wd 0.1), both D2 at 12k seed 8 = late-collapse arms.
+  **Sandbox sb-48a7 RECLAIMED 2026-12-14 ~01:30** (its HF token went with it). On HF `rayaanoidpr/jpw-runs`: D2H finished (best/final/latest + log); D2M (Muon) and D2W (wd 0.1) were killed at ~it 8700 / 9600 (best + latest + log, no final). Logs copied to `C:/Users/Rayaan/WM/hf_runs/`.
+  **Muon and weight decay did NOT fix the late collapse** (RESULTS 2.2): D2M peaks .877 @2500 then collapses from ~3000 to .05; D2W peaks .768 and collapses after ~7500. **Held-out evals of D2H (best, final), D2M best, D2W best are PENDING a GPU** (AMD unreachable at the time).
   **Late-collapse check done** (`tools/collapse_check.py`, RESULTS 2.2): the world model did NOT lose plasticity; the policy moved first; actor weight norm +40%. New flags: `train.optim=muon`, `train.weight_decay`, `wm.reset_every/reset_alpha` (shrink-and-perturb; deprioritised by the check).
   **AMD job 7883 COMPLETED:** held-out at 1,024 eps: PPO .897 (seed 0 .8945), mimic .778 (seed 0 .778). Standing: PPO .897 > D2-12k best .850 > D2 .783 ~ mimic .778 > control .745. AMD: nothing queued.
   Job 7879 (D2T + evals) was cancelled when D2T moved to the sandbox; 7882 (same evals on 2 GPUs) cancelled for 7883. Next: D2H (finer policy-only heightmap; not coded, propose design). A 6k seed-8 run

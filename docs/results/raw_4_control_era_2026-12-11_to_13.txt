@@ -375,3 +375,9 @@ MODEL wm=late  data=early rec0=0.762 err1=1.440 err8=2.384 err32=3.059
 MODEL wm=late  data=late  rec0=0.770 err1=1.508 err8=2.289 err32=3.140
 HEALTH early norm_wm=166.9 norm_actor=101.7 norm_critic=69.84 dormant_enc=0.001563 latent_erank=117.9 dormant_actor=0 act_saturated=0.01306
 HEALTH late  norm_wm=199.3 norm_actor=142.6 norm_critic=83.76 dormant_enc=0.001172 latent_erank=121.5 dormant_actor=0 act_saturated=0.01918
+
+=== Sandbox sb-48a7 reclaimed 2026-12-14 ~01:30; logs fetched from HF rayaanoidpr/jpw-runs ===
+D2H jepa_ladder_D2H_decodedonly_finehm_seed7 (finished, ckpt_final on HF): 500:.051 1000:.697 1500:.674 2000:.748 2500:.671 3000:.802 3500:.776 4000:.763 4500:.791 5000:.782 5500:.791
+D2M jepa_ladder_D2M_decodedonly_muon_12k_seed8 (killed ~it 8700; HF: ckpt_best, ckpt_latest): 500:.467 1000:.701 1500:.848 2000:.843 2500:.877 3000:.704 3500:.806 4000:.777 4500:.683 5000:.646 5500:.610 6000:.718 6500:.457 7000:.306 7500:.273 8000:.295 8500:.052
+D2W jepa_ladder_D2W_decodedonly_wd01_12k_seed8 (killed ~it 9600; HF: ckpt_best, ckpt_latest): 500:.214 1000:.617 1500:.610 2000:.681 2500:.688 3000:.729 3500:.746 4000:.736 4500:.758 5000:.763 5500:.768 6000:.764 6500:.735 7000:.719 7500:.586 8000:.365 8500:.321 9000:.178 9500:.562
+No Traceback/NaN in any of the three logs.
