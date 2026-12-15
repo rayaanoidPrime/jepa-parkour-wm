@@ -84,6 +84,11 @@ ARMS = {
     "D2M7": ("jepa_ladder_D2M_decodedonly_muon_seed7", f"{L2} ac.decoded_only=true train.optim=muon train.seed=7"),
     # D2A01: weaker trust region (D2A's coef 1.0 held the policy flat at ~.70 from it 3000; no collapse). 12k seed 8.
     "D2A01": ("jepa_ladder_D2A01_decodedonly_anchor01_12k_seed8", f"{L2} ac.decoded_only=true ac.anchor_coef=0.1 train.seed=8 train.iters=12000"),
+    # After D2A01 (held-out final .885, no collapse; PPO .897): its second seed, and D2A01 + the D2T tile prior
+    # (remaining gap to PPO is stairs_up -.05 and boxes -.05).
+    "D2A01S7": ("jepa_ladder_D2A01_decodedonly_anchor01_12k_seed7", f"{L2} ac.decoded_only=true ac.anchor_coef=0.1 train.seed=7 train.iters=12000"),
+    "D2A01T": ("jepa_ladder_D2A01T_decodedonly_anchor01_tileboost_12k_seed8",
+               f"{L2} ac.decoded_only=true ac.anchor_coef=0.1 env.type_boost=climb_up:3,rough:2,stairs_up:1.5,stairs_down:1.5,boxes:1.5 train.seed=8 train.iters=12000"),
     "D1": ("jepa_control_decodedinput_seed7", f"{FULL} ac.decoded_input=true"),   # policy reads latent + the model's decoded physical state + prev action + contacts
     "R1": ("jepa_control_riskhead_learnedcont_seed7",                             # fall-aware imagination: learned continue (fall x10) + risk head + imagined-reward penalty
            f"{FULL} ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),
