@@ -27,7 +27,7 @@ if [ -n "${ARM:-}" ]; then   # ARM empty: evaluations only (submit with --gres=g
 fi
 (
   for C in ${CKPTS}; do
-    TAG="$(basename "$(dirname "$C")")"
+    TAG="$(basename "$(dirname "$C")")_$(basename "$C" .pkl)"   # run dir + ckpt name: two ckpts of one run must not share a log
     for TS in 0 1 2; do
       echo "== ${C} terrain_seed ${TS}"
       HIP_VISIBLE_DEVICES=${EVAL_DEV} python -u -m jpw.eval --ckpt "$C" --episodes 1024 --num-envs 256 --set env.terrain_seed=${TS}
