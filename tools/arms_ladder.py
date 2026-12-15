@@ -77,6 +77,13 @@ ARMS = {
     # D2A: D2 at 12k seed 8 + trust region toward a slow EMA anchor actor (rate 0.9999, ~870-iteration half-life):
     # the policy drifts first in the late collapse; compare with D2-12k / D2M / D2W on the same seed.
     "D2A": ("jepa_ladder_D2A_decodedonly_anchor1_12k_seed8", f"{L2} ac.decoded_only=true ac.anchor_coef=1.0 train.seed=8 train.iters=12000"),
+    # Next steps after D2I/D2A (2026-12-15): Muon gave the best checkpoint (.879) and D2T's tile prior the best 6k arm (.836).
+    # D2MT: both together (seed 8, 6k: Muon peaks by ~it 2500). D2M7: Muon's second seed (seed 7, 6k). Keep ckpt_best for both.
+    "D2MT": ("jepa_ladder_D2MT_decodedonly_muon_tileboost_seed8",
+             f"{L2} ac.decoded_only=true train.optim=muon env.type_boost=climb_up:3,rough:2,stairs_up:1.5,stairs_down:1.5,boxes:1.5 train.seed=8"),
+    "D2M7": ("jepa_ladder_D2M_decodedonly_muon_seed7", f"{L2} ac.decoded_only=true train.optim=muon train.seed=7"),
+    # D2A01: weaker trust region (D2A's coef 1.0 held the policy flat at ~.70 from it 3000; no collapse). 12k seed 8.
+    "D2A01": ("jepa_ladder_D2A01_decodedonly_anchor01_12k_seed8", f"{L2} ac.decoded_only=true ac.anchor_coef=0.1 train.seed=8 train.iters=12000"),
     "D1": ("jepa_control_decodedinput_seed7", f"{FULL} ac.decoded_input=true"),   # policy reads latent + the model's decoded physical state + prev action + contacts
     "R1": ("jepa_control_riskhead_learnedcont_seed7",                             # fall-aware imagination: learned continue (fall x10) + risk head + imagined-reward penalty
            f"{FULL} ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),
