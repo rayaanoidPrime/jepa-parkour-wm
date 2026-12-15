@@ -72,6 +72,11 @@ ARMS = {
     # no dormant units; weight norms grew (actor +40%, wm/critic +20%): the policy broke first, not the model.
     "D2M": ("jepa_ladder_D2M_decodedonly_muon_12k_seed8", f"{L2} ac.decoded_only=true train.optim=muon train.seed=8 train.iters=12000"),
     "D2W": ("jepa_ladder_D2W_decodedonly_wd01_12k_seed8", f"{L2} ac.decoded_only=true train.weight_decay=0.1 train.seed=8 train.iters=12000"),
+    # D2I: D2 + INTACT local-intent action head (wm.intent_coef=0.1, gradients into the encoder): action-relevant latent.
+    "D2I": ("jepa_ladder_D2I_decodedonly_intent_seed7", f"{L2} ac.decoded_only=true wm.intent_coef=0.1"),
+    # D2A: D2 at 12k seed 8 + trust region toward a slow EMA anchor actor (rate 0.9999, ~870-iteration half-life):
+    # the policy drifts first in the late collapse; compare with D2-12k / D2M / D2W on the same seed.
+    "D2A": ("jepa_ladder_D2A_decodedonly_anchor1_12k_seed8", f"{L2} ac.decoded_only=true ac.anchor_coef=1.0 train.seed=8 train.iters=12000"),
     "D1": ("jepa_control_decodedinput_seed7", f"{FULL} ac.decoded_input=true"),   # policy reads latent + the model's decoded physical state + prev action + contacts
     "R1": ("jepa_control_riskhead_learnedcont_seed7",                             # fall-aware imagination: learned continue (fall x10) + risk head + imagined-reward penalty
            f"{FULL} ac.learned_cont=true wm.cont_fall_weight=10 wm.risk_loss_coef=1.0 wm.risk_pos_weight=3 ac.risk_penalty=0.5"),

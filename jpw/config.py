@@ -66,6 +66,11 @@ class WMCfg:
     # reset_every > 0: every this many iterations, shrink-and-perturb the world model (wm <- reset_alpha * wm +
     # (1 - reset_alpha) * fresh init, fresh optimiser state): restores plasticity (Qiao et al. 2024 reset the world model).
     reset_every: int = 0
+    # intent_coef > 0 (INTACT's local intent, arXiv 2607.26056): a Gaussian action head p(a_s | z_s, m, z_s*m, a_{s-1}) with
+    # m = z_{s+1} - z_s (both from the online encoder, gradients into it) is trained by NLL on replay transitions; it shapes
+    # the latent toward what distinguishes actions. Training-only (the actor is unchanged).
+    intent_coef: float = 0.0
+    intent_hidden: int = 1024
     reset_alpha: float = 0.8
     hard_lookahead: int = 16       # a window counts as hard if a fall happens within window length + this many steps
     done_weight: float = 0.0      # extra weight (x1+done_weight) on world-model windows that end in a fall (not a time limit)
@@ -138,6 +143,11 @@ class ACCfg:
     # heading frame, relative to the base like the coarse map. Real steps read it at the true pose (aux), imagination
     # at the integrated pose, so the actor sees the same quantity in both; it is noise-free (the coarse map has hmap_noise).
     fine_hm: bool = False
+    # anchor_coef > 0 (PODS only): trust region toward a SLOW copy of the actor (EMA rate anchor_ema): the PODS regression
+    # adds anchor_coef * |tanh(mean) - tanh(mean_anchor)|^2 on the same imagined states. Targets the late collapse, where the
+    # policy drifts first (tools/collapse_check.py).
+    anchor_coef: float = 0.0
+    anchor_ema: float = 0.9999
     # risk_penalty > 0 (needs wm.risk_loss_coef > 0): imagined reward -= risk_penalty * P(fall within k | z, a) (gradient flows)
     risk_penalty: float = 0.0
     # edge_penalty > 0 (needs wm.foot_feat >= 3): imagination-only shaping, reward -= edge_penalty * sum_feet P(contact) *

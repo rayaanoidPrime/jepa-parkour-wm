@@ -82,6 +82,8 @@ class WorldModel(nn.Module):
     risk: bool = False  # risk head: P(a fall within the next k steps | z, a)
     pred_hidden: int = 0  # width / depth of the latent dynamics (and ensemble members) only; 0 = same as hidden / depth
     pred_depth: int = 0
+    intent_dim: int = 0   # > 0: INTACT local-intent action head over this many action dims
+    intent_hidden: int = 1024
 
     def setup(self):
         self.encoder = ObsEncoder(self.hidden, self.depth, self.latent_dim, self.cnn_channels)
@@ -95,6 +97,14 @@ class WorldModel(nn.Module):
         self.ens = [MLP(ph, pd, self.latent_dim) for _ in range(self.ens_size)]
         if self.risk:
             self.risk_head = MLP(self.hidden, 2, 1)
+        if self.intent_dim:
+            self.intent_head = MLP(self.intent_hidden, 3, 2 * self.intent_dim)
+
+    def intent(self, z, m, a_prev):
+        """INTACT operator: (z_s, intent m, previous action) -> Gaussian (mean, log std clipped to [-5, 2]) over a_s."""
+        out = self.intent_head(jnp.concatenate([z, m, z * m, a_prev], -1))
+        mu, ls = jnp.split(out, 2, -1)
+        return mu, jnp.clip(ls, -5.0, 2.0)
 
     def encode(self, obs, hmap):
         return self.encoder(obs, hmap)
@@ -134,6 +144,8 @@ class WorldModel(nn.Module):
         self.contact_logit(z, a)
         if self.risk:
             self.risk_logit(z, a)
+        if self.intent_dim:
+            self.intent(z, z, a)
         tf = jnp.zeros(z.shape[:-1] + (self.tf_dim,))
         if self.ens_size:
             self.ens_step(z, a, tf)

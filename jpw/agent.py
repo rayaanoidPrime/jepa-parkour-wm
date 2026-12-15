@@ -37,6 +37,19 @@ class TrainState:
     critic_opt: Any
     ret_scale: jax.Array
     start_tab: jax.Array  # [start_q] running mean gradient norm per critic-value quantile of the start state (start_draw)
+    actor_anchor: Any = None  # slow EMA of the actor (ac.anchor_coef trust region)
+
+
+def _collapse_stats(z: jax.Array) -> dict:
+    """SADL's collapse measures on a batch of encoder outputs z[n, d]: the share of energy in sample variation
+    f = tr(Cov) / (|z|_F^2 / n) (SADL: ~1e-4 at init for a collapsed ViT encoder) and the effective rank of Cov."""
+    z = z.reshape(-1, z.shape[-1]).astype(jnp.float32)
+    zc = z - z.mean(0)
+    cov = zc.T @ zc / z.shape[0]
+    ev = jnp.clip(jnp.linalg.eigvalsh(cov), 0.0)
+    p = ev / (jnp.sum(ev) + 1e-12)
+    return {"wm/var_share": jnp.trace(cov) / (jnp.sum(z * z) / z.shape[0] + 1e-12),
+            "wm/erank": jnp.exp(-jnp.sum(p * jnp.log(p + 1e-12)))}
 
 
 def _vicreg(z: jax.Array) -> tuple[jax.Array, jax.Array]:
@@ -161,7 +174,10 @@ class Agent:
             w.latent_dim, w.hidden, w.depth, cnn_channels=w.cnn_channels, contact_dim=spec.contact_dim,
             phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)) + 4 * w.foot_feat**2, ens_size=w.ens,
             risk=w.risk_loss_coef > 0, pred_hidden=w.pred_hidden, pred_depth=w.pred_depth,
+            intent_dim=spec.act_dim if w.intent_coef > 0 else 0, intent_hidden=w.intent_hidden,
         )
+        if a.anchor_coef > 0 and not a.pods:
+            raise ValueError("ac.anchor_coef needs ac.pods (it is a term of the PODS regression)")
         self.fine_dim = len(tg.FINE_X) * len(tg.FINE_Y) if cfg.ac.fine_hm else 0
         self.ext_dim = gt.GOAL_FEAT_DIM + int(np.prod(spec.hmap_shape)) + self.fine_dim
         if cfg.ac.fine_hm and (spec.act_dim != 12 or cfg.ac.plan_samples > 0):
@@ -228,7 +244,7 @@ class Agent:
             wm=wm, wm_target=copy(wm), actor=actor, actor_ema=copy(actor), critic=critic,
             critic_target=copy(critic),
             wm_opt=self.wm_tx.init(wm), actor_opt=self.actor_tx.init(actor),
-            critic_opt=self.critic_tx.init(critic), ret_scale=jnp.ones(()),
+            critic_opt=self.critic_tx.init(critic), ret_scale=jnp.ones(()), actor_anchor=copy(actor),
             start_tab=jnp.ones((self.cfg.ac.start_q,)),
         )
 
@@ -433,9 +449,19 @@ class Agent:
             risk_l = mean(rk_w * optax.sigmoid_binary_cross_entropy(rk_p, rk_t), head_mask)
             risk_m = {"wm/risk": risk_l, "wm/risk_pos": mean(rk_t, head_mask), "wm/risk_pred": mean(jax.nn.sigmoid(rk_p), head_mask)}
         phys_l, phys_m = self._phys_loss(wm_params, z_all, z_pred, batch, alive_w)
+        intent_l, intent_m = 0.0, {}
+        if c.intent_coef > 0:  # INTACT local intent: a_s from (z_s, z_{s+1} - z_s, a_{s-1}), gradients into the encoder
+            zs, zn = z_all[:, :k], z_all[:, 1:]
+            a_prev = obs[:, :k][..., LAST_ACT_PRIV]
+            mu, ls = self.wm.apply(wm_params, zs, zn - zs, a_prev, method=WorldModel.intent)
+            a_t = act[:, :k]
+            nll = jnp.sum(0.5 * ((a_t - mu) * jnp.exp(-ls)) ** 2 + ls, -1)            # [B, K] (constant dropped)
+            intent_l = mean(nll, head_mask)
+            mse = mean(jnp.mean((a_t - mu) ** 2, -1), head_mask)
+            intent_m = {"wm/intent_nll": intent_l, "wm/intent_r2": 1.0 - mse / (jnp.mean(jnp.var(a_t.reshape(-1, a_t.shape[-1]), 0)) + 1e-8)}
 
         loss = (c.jepa_coef * jepa + c.var_coef * var_l + c.cov_coef * cov_l + c.reward_coef * rew_l + c.cont_coef * cont_l
-                + c.contact_coef * contact_l + c.phys_coef * phys_l + c.risk_loss_coef * risk_l)
+                + c.contact_coef * contact_l + c.phys_coef * phys_l + c.risk_loss_coef * risk_l + c.intent_coef * intent_l)
         ens_m = {}
         if c.ens > 0:
             ens_l, ens_m = self._ens_loss(wm_params, z0, z_pred, target, batch, alive, key)
@@ -447,7 +473,8 @@ class Agent:
             "wm/reward": rew_l, "wm/cont": cont_l,
             "wm/pred_err_k1": per_step[0], "wm/pred_err_kK": per_step[-1],
             "wm/latent_std": jnp.mean(jnp.std(z0, axis=0)),
-            **contact_m, **phys_m, **ens_m, **risk_m,
+            **_collapse_stats(sg(z0)),
+            **contact_m, **phys_m, **ens_m, **risk_m, **intent_m,
         }
         return loss, metrics
 
@@ -652,13 +679,17 @@ class Agent:
         tgt = jnp.clip(aux["a_s"] - c.pods_eta * g / g_rms, -1.0, 1.0)
         zs_f, tgt_f, w_f = aux["zs"].reshape(H * B, -1), tgt.reshape(H * B, A), aux["weight"].reshape(H * B)
         idx = jax.random.permutation(k_perm, H * B)[: (H * B // c.pods_steps) * c.pods_steps].reshape(c.pods_steps, -1)
+        anc_f = (sg(jnp.tanh(self.actor.apply(ts.actor_anchor, zs_f)[0])) if c.anchor_coef > 0 else None)
 
         def reg(carry, ix):
             actor, opt = carry
 
             def lf(ap):
                 mean, _ = self.actor.apply(ap, zs_f[ix])
-                return jnp.sum(w_f[ix] * jnp.mean((jnp.tanh(mean) - tgt_f[ix]) ** 2, -1)) / (jnp.sum(w_f[ix]) + 1e-6)
+                d = jnp.mean((jnp.tanh(mean) - tgt_f[ix]) ** 2, -1)
+                if anc_f is not None:   # trust region toward the slow anchor actor
+                    d = d + c.anchor_coef * jnp.mean((jnp.tanh(mean) - anc_f[ix]) ** 2, -1)
+                return jnp.sum(w_f[ix] * d) / (jnp.sum(w_f[ix]) + 1e-6)
 
             l, gr = jax.value_and_grad(lf)(actor)
             upd, opt = self.actor_tx.update(self._pmean(gr), opt, actor)
@@ -692,9 +723,13 @@ class Agent:
                          "ac/imag_cont": aux["imag_cont"], "ac/imag_unc": aux["imag_unc"], "ac/ret_scale": ret_scale,
                          "ac/g_rms": g_rms, "ac/g_max_over_rms": jnp.max(jnp.abs(g)) / g_rms})
         actor_ema = optax.incremental_update(actor, ts.actor_ema, 1.0 - c.ema) if c.ema > 0 else actor
+        anchor = ts.actor_anchor
+        if c.anchor_coef > 0:
+            anchor = optax.incremental_update(actor, ts.actor_anchor, 1.0 - c.anchor_ema)
+            m["ac/anchor_dist"] = jnp.sqrt(jnp.mean((jnp.tanh(self.actor.apply(actor, zs_f[:1024])[0]) - anc_f[:1024]) ** 2))
         return ts.replace(actor=actor, actor_ema=actor_ema, actor_opt=actor_opt, critic=critic,
                           critic_opt=critic_opt, critic_target=critic_target, ret_scale=ret_scale,
-                          start_tab=start_tab), m
+                          start_tab=start_tab, actor_anchor=anchor), m
 
     def _real_td_loss(self, ts, critic_params, tb):
         """n-step TD regression of the critic on REAL replay windows tb [B, n+1, ...]: target = sum_k g^k alive_k r_k +

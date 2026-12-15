@@ -41,5 +41,6 @@ def load(path: str) -> tuple[Config, Spec, Agent, TrainState, dict]:
     template = agent.init(jax.random.PRNGKey(0))
     state = dict(blob["ts"])
     state.setdefault("start_tab", template.start_tab)  # checkpoints from before the start-draw table
+    state.setdefault("actor_anchor", state["actor"])    # checkpoints from before the actor trust region
     ts = serialization.from_state_dict(template, state)
     return cfg, spec, agent, ts, {"it": blob["it"], "env_steps": blob["env_steps"]}

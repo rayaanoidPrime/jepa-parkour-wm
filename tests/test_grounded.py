@@ -408,3 +408,42 @@ def test_newton_schulz_orthogonalises():
     o = _newton_schulz(g)
     sv = jnp.linalg.svd(o, compute_uv=False)
     assert float(sv.min()) > 0.5 and float(sv.max()) < 1.3   # Muon's quintic lands singular values in ~[0.7, 1.2]
+
+
+def test_intent_head_trains_into_the_encoder_and_collapse_stats_are_logged():
+    agent, spec = _agent(_cfg(["ac.state_input=true", "ac.decoded_only=true", "wm.intent_coef=0.1"]))
+    ts = agent.init(jax.random.PRNGKey(0))
+    b = _buffer(spec)
+    batch = replay.sample(b, jax.random.PRNGKey(2), 8, agent.cfg.wm.pred_horizon + 1)
+    l, m = agent.wm_loss(ts.wm, ts.wm_target, batch, jax.random.PRNGKey(3))
+    assert np.isfinite(float(m["wm/intent_nll"])) and "wm/intent_r2" in m
+    assert 0.0 < float(m["wm/var_share"]) <= 1.0 + 1e-5 and float(m["wm/erank"]) > 1.0
+    # the intent loss reaches the encoder: its gradient differs from a run without the head
+    g = jax.grad(lambda p: agent.wm_loss(p, ts.wm_target, batch, jax.random.PRNGKey(3))[0])(ts.wm)
+    agent0, _ = _agent(_cfg(["ac.state_input=true", "ac.decoded_only=true"]))
+    p0 = {"params": {k: v for k, v in ts.wm["params"].items() if k != "intent_head"}}
+    g0 = jax.grad(lambda p: agent0.wm_loss(p, ts.wm_target, batch, jax.random.PRNGKey(3))[0])(p0)
+    enc, enc0 = g["params"]["encoder"], g0["params"]["encoder"]
+    diff = max(float(jnp.abs(x - y).max()) for x, y in zip(jax.tree_util.tree_leaves(enc), jax.tree_util.tree_leaves(enc0)))
+    assert diff > 0
+    ts2, m2 = jax.jit(agent.update)(ts, b, jax.random.PRNGKey(1))
+    assert np.isfinite(float(m2["wm/intent_nll"]))
+
+
+def test_anchor_trust_region_pulls_toward_the_slow_actor():
+    base = ["ac.state_input=true", "ac.decoded_only=true", "ac.pods=true", "ac.pods_eta=0.05", "ac.pods_steps=2"]
+    agent, spec = _agent(_cfg(base + ["ac.anchor_coef=1.0", "ac.anchor_ema=0.9"]))
+    ts = agent.init(jax.random.PRNGKey(0))
+    b = _buffer(spec)
+    ts2, m = jax.jit(agent.update)(ts, b, jax.random.PRNGKey(1))
+    assert np.isfinite(float(m["ac/anchor_dist"]))
+    # the anchor moved toward the actor, but less than the actor moved
+    dist = lambda x, y: sum(float(jnp.sum((a - c) ** 2)) for a, c in zip(jax.tree_util.tree_leaves(x), jax.tree_util.tree_leaves(y)))
+    assert 0 < dist(ts2.actor_anchor, ts.actor_anchor) < dist(ts2.actor, ts.actor)
+    with pytest.raises(ValueError):
+        Agent(_cfg(["ac.anchor_coef=1.0"]), spec)   # needs pods
+    # with anchor off, the anchor is untouched
+    agent0, _ = _agent(_cfg(base))
+    ts0 = agent0.init(jax.random.PRNGKey(0))
+    ts1, _ = jax.jit(agent0.update)(ts0, b, jax.random.PRNGKey(1))
+    assert dist(ts1.actor_anchor, ts0.actor_anchor) == 0
