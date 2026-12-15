@@ -424,3 +424,34 @@ collapse_check (early=best, late=final):
  wm=late  data=early rec0=0.695 err1=1.275 err8=1.919 err32=2.304
  wm=late  data=late  rec0=0.697 err1=1.297 err8=1.947 err32=2.362
  HEALTH early norm_wm=167.2 actor=85.83 critic=72.72 erank=121.8 act_sat=0.0109; late wm=201.4 actor=117.2 critic=85.17 erank=130.4 act_sat=0.0087
+
+=== Held-out evals on sb-b301cbdfba2b1cba (2026-12-15, ckpts pulled from HF rayaanoidpr/jpw-runs; repo /marimo/jpw8 at 81fe4d4)
+--- D2A01 jepa_ladder_D2A01_decodedonly_anchor01_12k_seed8 (ac.anchor_coef=0.1, 12k seed 8)
+in-run: .324 .470 .721 .683 .772 .774 .802 .817 .800 .798 .829 .848 .838 .858 .875 .857 .847 .854 .841 .863 .876 .856 .871
+ckpt_best it=10500 seed1 0.876  stairs_down=0.96 stairs_up=0.90 boxes=0.99 rough=0.96 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.02 climb_up=0.78 climb_down=0.99 gap=0.96
+ckpt_best it=10500 seed2 0.8809 stairs_down=0.94 stairs_up=0.93 boxes=0.97 rough=0.94 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.01 climb_up=0.85 climb_down=0.99 gap=1.00
+ckpt_final it=11999 seed1 0.8877 stairs_down=0.98 stairs_up=0.93 boxes=0.93 rough=0.98 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.05 climb_up=0.89 climb_down=0.99 gap=0.96
+ckpt_final it=11999 seed2 0.8818 stairs_down=0.96 stairs_up=0.93 boxes=0.94 rough=0.96 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.05 climb_up=0.88 climb_down=0.99 gap=0.94
+diag best  it=10500 success=[0.861,0.873] mean=0.867 tilt=0.042 belly=0.101 err@1=1.072 err@8=1.501 err@32=1.912 imag/real=1.07 survival 0.982/0.965
+diag final it=11999 success=[0.865,0.868] mean=0.867 tilt=0.049 belly=0.092 err@1=1.069 err@8=1.502 err@32=1.919 imag/real=1.09 survival 0.984/0.966
+collapse_check: DATA done_share early 0.0012 late 0.0011
+ wm=early data=early rec0=0.762 err1=1.386 err8=1.961 err32=2.557
+ wm=early data=late  rec0=0.764 err1=1.417 err8=1.997 err32=2.579
+ wm=late  data=early rec0=0.759 err1=1.380 err8=1.948 err32=2.566
+ wm=late  data=late  rec0=0.752 err1=1.403 err8=1.966 err32=2.568
+ HEALTH early wm=190.7 actor=130.2 critic=76.18 erank=123.5 act_sat=0.0193; late wm=198.8 actor=140.2 critic=78.32 erank=124.8 act_sat=0.0220
+--- D2MT jepa_ladder_D2MT_decodedonly_muon_tileboost_seed8 (Muon + tile prior, 6k seed 8)
+in-run: .582 .840 .841 .831 .835 .839 .755 .812 .770 .640 .611
+ckpt_best it=1500 seed1 0.8574 stairs_down=0.90 stairs_up=0.92 boxes=0.96 rough=0.94 slope_down=0.95 slope_up=1.00 flat=0.99 stones=0.05 climb_up=0.99 climb_down=0.95 gap=0.71
+ckpt_best it=1500 seed2 0.8652 stairs_down=0.89 stairs_up=0.94 boxes=0.96 rough=0.96 slope_down=0.99 slope_up=1.00 flat=1.00 stones=0.02 climb_up=1.00 climb_down=0.97 gap=0.71
+ckpt_final it=5999 seed1 0.5723 stairs_down=0.18 stairs_up=0.62 boxes=0.55 rough=0.51 slope_down=0.73 slope_up=0.94 flat=0.95 stones=0.01 climb_up=0.55 climb_down=0.45 gap=0.69
+ckpt_final it=5999 seed2 0.5459 stairs_down=0.16 stairs_up=0.64 boxes=0.49 rough=0.49 slope_down=0.74 slope_up=0.92 flat=0.90 stones=0.00 climb_up=0.51 climb_down=0.42 gap=0.64
+diag best  it=1500 mean=0.842 tilt=0.069 belly=0.092 err@32=2.386 imag/real=1.07 survival 0.986/0.971
+diag final it=5999 mean=0.557 tilt=0.349 belly=0.087 err@32=2.485 imag/real=4.20 survival 0.950/0.795
+--- D2M7 jepa_ladder_D2M_decodedonly_muon_seed7 (Muon, 6k seed 7)
+in-run: .595 .729 .779 .736 .729 .729 .738 .554 .533 .394 .373
+ckpt_best it=1500 seed1 0.7852 stairs_down=0.83 stairs_up=0.56 boxes=0.91 rough=0.95 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.01 climb_up=0.45 climb_down=0.97 gap=0.82
+ckpt_best it=1500 seed2 0.7754 stairs_down=0.75 stairs_up=0.57 boxes=0.90 rough=0.95 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.00 climb_up=0.44 climb_down=0.94 gap=0.85
+ckpt_final it=5999 seed1 0.2578 ; seed2 0.2568 (stairs_up 0.00, boxes .06, rough .04-.08)
+diag best  it=1500 mean=0.767 tilt=0.105 imag/real=1.02 survival 0.985/0.971
+diag final it=5999 mean=0.260 tilt=0.649 imag/real=9.22 survival 0.943/0.600
