@@ -381,3 +381,9 @@ D2H jepa_ladder_D2H_decodedonly_finehm_seed7 (finished, ckpt_final on HF): 500:.
 D2M jepa_ladder_D2M_decodedonly_muon_12k_seed8 (killed ~it 8700; HF: ckpt_best, ckpt_latest): 500:.467 1000:.701 1500:.848 2000:.843 2500:.877 3000:.704 3500:.806 4000:.777 4500:.683 5000:.646 5500:.610 6000:.718 6500:.457 7000:.306 7500:.273 8000:.295 8500:.052
 D2W jepa_ladder_D2W_decodedonly_wd01_12k_seed8 (killed ~it 9600; HF: ckpt_best, ckpt_latest): 500:.214 1000:.617 1500:.610 2000:.681 2500:.688 3000:.729 3500:.746 4000:.736 4500:.758 5000:.763 5500:.768 6000:.764 6500:.735 7000:.719 7500:.586 8000:.365 8500:.321 9000:.178 9500:.562
 No Traceback/NaN in any of the three logs.
+
+=== AMD job 7947 (COMPLETED 43:31): held-out evals, 1024 eps, ckpts pulled from HF ===
+D2H ckpt_final: s0 .8223 | s1 .8369 tilt .06 belly .12 | stairs_down .96 stairs_up .76 boxes .84 rough .86 stones .03 climb_up .74 climb_down .95 gap .99 | s2 .8242 tilt .06 belly .14 | stairs_down .93 stairs_up .72 boxes .83 rough .83 stones .01 climb_up .74 climb_down .97 gap .99
+  (D2H ckpt_best's results in this job were overwritten by ckpt_final: log-name bug, fixed 8bafec7; re-eval = job 7954)
+D2M ckpt_best (it 2500): s0 .8789 | s1 .8838 tilt .05 belly .07 | stairs_down .97 stairs_up .89 boxes .94 rough .97 slope_up .99 stones .07 climb_up .96 climb_down .99 gap .89 | s2 .875 tilt .05 belly .08 | stairs_down 1.00 stairs_up .82 boxes .96 rough .96 slope_up .99 stones .03 climb_up .91 climb_down .99 gap .89
+D2W ckpt_best (it 5500): s0 .7783 | s1 .7471 tilt .13 belly .15 | stairs_down .94 stairs_up .36 boxes .83 rough .74 slope_up .93 stones .03 climb_up .38 climb_down .98 gap .93 | s2 .7754 tilt .13 belly .13 | stairs_down .95 stairs_up .45 boxes .84 rough .88 slope_up .96 stones .02 climb_up .44 climb_down .97 gap .93
