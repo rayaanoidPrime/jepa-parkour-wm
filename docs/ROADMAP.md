@@ -32,7 +32,7 @@ data-side change so far hurt (HANDOFF sections 6-7).
 | D2H | D2 + finer policy-only heightmap near the robot | step-edge localisation (climb_up, stairs, stones) | `ac.fine_hm` (commit `8ebabbd`) | done: held-out final .831, best .819 (+4.8 over D2, below D2T .836) |
 | D2M / D2W | D2 at 12k seed 8 + Muon / + AdamW weight decay 0.1 | late collapse: the policy (not the model) breaks; actor weight norm +40% | flags `train.optim`, `train.weight_decay` | **done, neither fixes the collapse**; held-out best ckpt: **D2M .879 (best JEPA)**, D2W .761 |
 | D2I | D2 + INTACT local-intent action head (`wm.intent_coef=0.1`) | action-relevant latent on the hard tiles | coded (`91b3758`) | **done: held-out best .815, final .758 (D2 .783, D2T .836): no clear gain** |
-| D2A | D2 at 12k seed 8 + trust region to a slow anchor actor (`ac.anchor_coef=1`) | late collapse (the policy drifts first) | coded (`91b3758`) | finished: no collapse but flat ~.70 (eval pending) |
+| D2A | D2 at 12k seed 8 + trust region to a slow anchor actor (`ac.anchor_coef=1`) | late collapse (the policy drifts first) | coded (`91b3758`) | **done: held-out best .720, final .700: no collapse, but no learning after it 3000 (coef too strong)** |
 | D2MT | Muon + D2T tile prior, seed 8, 6k | combine the best checkpoint (.879) with the best 6k arm (.836) | coded (`603730b`) | running on sb-294a |
 | D2M7 | Muon, seed 7, 6k | is .879 a seed effect? | coded (`603730b`) | running on sb-294a |
 | D2A01 | trust region 0.1, 12k seed 8 | stability without freezing the policy | coded (`603730b`) | AMD job 7968 |
