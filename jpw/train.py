@@ -169,6 +169,8 @@ def main(argv=None):
 
         if it >= t.warmup_iters and filled >= seq_len:
             key, k = jax.random.split(key)
+            if cfg.ac.anchor_coef > 0 and it < cfg.ac.anchor_start:   # anchor follows the actor until anchor_start
+                ts = ts.replace(actor_anchor=jax.tree_util.tree_map(jnp.copy, ts.actor))
             ts, last_m = update(ts, rb, k)
             if cfg.wm.reset_every > 0 and it > t.warmup_iters and it % cfg.wm.reset_every == 0:
                 key, k_r = jax.random.split(key)

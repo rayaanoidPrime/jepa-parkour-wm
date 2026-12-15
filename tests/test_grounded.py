@@ -411,7 +411,7 @@ def test_newton_schulz_orthogonalises():
 
 
 def test_intent_head_trains_into_the_encoder_and_collapse_stats_are_logged():
-    agent, spec = _agent(_cfg(["ac.state_input=true", "ac.decoded_only=true", "wm.intent_coef=0.1"]))
+    agent, spec = _agent(_cfg(["ac.state_input=true", "ac.decoded_only=true", "wm.intent_coef=0.1", "wm.intent_block=2"]))
     ts = agent.init(jax.random.PRNGKey(0))
     b = _buffer(spec)
     batch = replay.sample(b, jax.random.PRNGKey(2), 8, agent.cfg.wm.pred_horizon + 1)

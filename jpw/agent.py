@@ -174,7 +174,7 @@ class Agent:
             w.latent_dim, w.hidden, w.depth, cnn_channels=w.cnn_channels, contact_dim=spec.contact_dim,
             phys_dim=go1_state.PHYS_DIM, tf_dim=int(np.prod(spec.hmap_shape)) + 4 * w.foot_feat**2, ens_size=w.ens,
             risk=w.risk_loss_coef > 0, pred_hidden=w.pred_hidden, pred_depth=w.pred_depth,
-            intent_dim=spec.act_dim if w.intent_coef > 0 else 0, intent_hidden=w.intent_hidden,
+            intent_dim=spec.act_dim * w.intent_block if w.intent_coef > 0 else 0, intent_hidden=w.intent_hidden,
         )
         if a.anchor_coef > 0 and not a.pods:
             raise ValueError("ac.anchor_coef needs ac.pods (it is a term of the PODS regression)")
@@ -450,14 +450,19 @@ class Agent:
             risk_m = {"wm/risk": risk_l, "wm/risk_pos": mean(rk_t, head_mask), "wm/risk_pred": mean(jax.nn.sigmoid(rk_p), head_mask)}
         phys_l, phys_m = self._phys_loss(wm_params, z_all, z_pred, batch, alive_w)
         intent_l, intent_m = 0.0, {}
-        if c.intent_coef > 0:  # INTACT local intent: a_s from (z_s, z_{s+1} - z_s, a_{s-1}), gradients into the encoder
-            zs, zn = z_all[:, :k], z_all[:, 1:]
-            a_prev = obs[:, :k][..., LAST_ACT_PRIV]
+        if c.intent_coef > 0:  # INTACT local intent: a_s..a_{s+B-1} from (z_s, z_{s+B} - z_s, a_{s-1}), gradients into the encoder
+            bl = c.intent_block
+            n = k - bl + 1
+            if n < 1:
+                raise ValueError("wm.intent_block must be <= wm.pred_horizon")
+            zs, zn = z_all[:, :n], z_all[:, bl:bl + n]
+            a_prev = obs[:, :n][..., LAST_ACT_PRIV]
             mu, ls = self.wm.apply(wm_params, zs, zn - zs, a_prev, method=WorldModel.intent)
-            a_t = act[:, :k]
-            nll = jnp.sum(0.5 * ((a_t - mu) * jnp.exp(-ls)) ** 2 + ls, -1)            # [B, K] (constant dropped)
-            intent_l = mean(nll, head_mask)
-            mse = mean(jnp.mean((a_t - mu) ** 2, -1), head_mask)
+            a_t = jnp.stack([act[:, i:i + n] for i in range(bl)], 2).reshape(*mu.shape)   # [B, n, bl * A]
+            nll = jnp.sum(0.5 * ((a_t - mu) * jnp.exp(-ls)) ** 2 + ls, -1)            # [B, n] (constant dropped)
+            m_blk = head_mask[:, bl - 1:bl - 1 + n]                                   # all bl steps inside the episode
+            intent_l = mean(nll, m_blk)
+            mse = mean(jnp.mean((a_t - mu) ** 2, -1), m_blk)
             intent_m = {"wm/intent_nll": intent_l, "wm/intent_r2": 1.0 - mse / (jnp.mean(jnp.var(a_t.reshape(-1, a_t.shape[-1]), 0)) + 1e-8)}
 
         loss = (c.jepa_coef * jepa + c.var_coef * var_l + c.cov_coef * cov_l + c.reward_coef * rew_l + c.cont_coef * cont_l

@@ -71,6 +71,9 @@ class WMCfg:
     # the latent toward what distinguishes actions. Training-only (the actor is unchanged).
     intent_coef: float = 0.0
     intent_hidden: int = 1024
+    # intent_block B: the head predicts the block of B actions a_s..a_{s+B-1} from m = z_{s+B} - z_s (INTACT uses blocks of
+    # 5). B = 1 is nearly trivial here: z_{s+1} encodes a_s through the last-action field of the observation.
+    intent_block: int = 4
     reset_alpha: float = 0.8
     hard_lookahead: int = 16       # a window counts as hard if a fall happens within window length + this many steps
     done_weight: float = 0.0      # extra weight (x1+done_weight) on world-model windows that end in a fall (not a time limit)
@@ -148,6 +151,9 @@ class ACCfg:
     # policy drifts first (tools/collapse_check.py).
     anchor_coef: float = 0.0
     anchor_ema: float = 0.9999
+    # the anchor equals the actor (no pull) until this iteration, then lags it at anchor_ema: a slow anchor from the start
+    # would pin the actor near its random initialisation.
+    anchor_start: int = 3000
     # risk_penalty > 0 (needs wm.risk_loss_coef > 0): imagined reward -= risk_penalty * P(fall within k | z, a) (gradient flows)
     risk_penalty: float = 0.0
     # edge_penalty > 0 (needs wm.foot_feat >= 3): imagination-only shaping, reward -= edge_penalty * sum_feet P(contact) *
