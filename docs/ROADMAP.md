@@ -35,7 +35,7 @@ data-side change so far hurt (HANDOFF sections 6-7).
 | D2A | D2 at 12k seed 8 + trust region to a slow anchor actor (`ac.anchor_coef=1`) | late collapse (the policy drifts first) | coded (`91b3758`) | **done: held-out best .720, final .700: no collapse, but no learning after it 3000 (coef too strong)** |
 | D2MT | Muon + D2T tile prior, seed 8, 6k | combine the best checkpoint (.879) with the best 6k arm (.836) | coded (`603730b`) | running on sb-294a |
 | D2M7 | Muon, seed 7, 6k | is .879 a seed effect? | coded (`603730b`) | running on sb-294a |
-| D2A01 | trust region 0.1, 12k seed 8 | stability without freezing the policy | coded (`603730b`) | AMD job 7968 |
+| D2A01 | trust region 0.1, 12k seed 8 | stability without freezing the policy | coded (`603730b`) | running on sb-294a (AMD 7968 cancelled) |
 | SADL | supply-demand regulariser on a from-scratch encoder | encoder collapse | collapse stats logged (`wm/var_share`, `wm/erank`) | only with the future deployable (noisy sensors / depth) encoder |
 | G0 | Gap check: split imagined/real reward gap by tile and by quantity (decoded linvel, integrated displacement, reward terms) for control and R1 | Tests whether the 2.86x gap is "model predicts progress while the robot is blocked" before building fixes | `jpw/diagnose.py` extension, no training | ~1 h GPU eval |
 | R2a | R1 + pessimistic reward: imagined reward = min(analytic, symexp(learned reward head)) (`ac.reward_min_learned`) | The reward head regresses the real reward, so it is calibrated on stuck states | small change in `_rollout` | 1 run, ~2-5 h on AMD |
