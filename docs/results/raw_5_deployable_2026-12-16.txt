@@ -41,3 +41,34 @@ TYPES  stairs_down=0.71  stairs_up=0.57  boxes=0.76  rough=0.74  slope_down=1.00
 it=249 success=0.000 it=499 success=0.252 it=749 success=0.510 it=999 success=0.658 it=1249 success=0.691 it=1499 success=0.736 it=1749 success=0.717 it=1999 success=0.744 it=2249 success=0.736 it=2499 success=0.730 it=2749 success=0.754 it=2999 success=0.754 
 
  
+
+=== Rerun on CDS mahamathi (A6000) after sb-44ea was reclaimed, 2026-12-16 ===
+=== student_dagger_depth_ppoteacher_seed0 (mahamathi cn1/cn4 A6000, commit d4181f1)
+== student_dagger_depth_ppoteacher_seed0 ckpt_best terrain_seed 1
+EVAL goal_success_rate=0.8164 episodes=1024
+TYPES  stairs_down=0.96  stairs_up=0.97  boxes=0.98  rough=0.94  slope_down=1.00  slope_up=1.00  flat=1.00  stones=0.01  climb_up=0.76  climb_down=0.99  gap=0.32
+== student_dagger_depth_ppoteacher_seed0 ckpt_best terrain_seed 2
+EVAL goal_success_rate=0.8291 episodes=1024
+TYPES  stairs_down=0.95  stairs_up=0.98  boxes=0.98  rough=0.96  slope_down=1.00  slope_up=1.00  flat=1.00  stones=0.03  climb_up=0.81  climb_down=1.00  gap=0.36
+== student_dagger_depth_ppoteacher_seed0 ckpt_final terrain_seed 1
+EVAL goal_success_rate=0.8184 episodes=1024
+TYPES  stairs_down=0.96  stairs_up=0.97  boxes=0.97  rough=0.97  slope_down=1.00  slope_up=0.99  flat=1.00  stones=0.02  climb_up=0.74  climb_down=1.00  gap=0.33
+== student_dagger_depth_ppoteacher_seed0 ckpt_final terrain_seed 2
+EVAL goal_success_rate=0.8184 episodes=1024
+TYPES  stairs_down=0.96  stairs_up=0.96  boxes=0.99  rough=0.96  slope_down=1.00  slope_up=1.00  flat=1.00  stones=0.01  climb_up=0.76  climb_down=0.97  gap=0.33
+it=249 success=0.271 it=499 success=0.623 it=749 success=0.775 it=999 success=0.801 it=1249 success=0.820 it=1499 success=0.820 it=1749 success=0.822 it=1999 success=0.826 it=2249 success=0.824 it=2499 success=0.830 it=2749 success=0.834 it=2999 success=0.830 
+=== student_dagger_depth_seed0 (mahamathi cn1/cn4 A6000, commit d4181f1)
+== student_dagger_depth_seed0 ckpt_best terrain_seed 1
+EVAL goal_success_rate=0.7568 episodes=1024
+TYPES  stairs_down=0.75  stairs_up=0.63  boxes=0.83  rough=0.80  slope_down=0.97  slope_up=1.00  flat=1.00  stones=0.01  climb_up=0.58  climb_down=0.94  gap=0.79
+== student_dagger_depth_seed0 ckpt_best terrain_seed 2
+EVAL goal_success_rate=0.7412 episodes=1024
+TYPES  stairs_down=0.77  stairs_up=0.53  boxes=0.87  rough=0.77  slope_down=0.96  slope_up=1.00  flat=1.00  stones=0.01  climb_up=0.58  climb_down=0.90  gap=0.74
+== student_dagger_depth_seed0 ckpt_final terrain_seed 1
+EVAL goal_success_rate=0.7568 episodes=1024
+TYPES  stairs_down=0.84  stairs_up=0.53  boxes=0.83  rough=0.78  slope_down=0.98  slope_up=0.99  flat=1.00  stones=0.01  climb_up=0.69  climb_down=0.92  gap=0.73
+== student_dagger_depth_seed0 ckpt_final terrain_seed 2
+EVAL goal_success_rate=0.7422 episodes=1024
+TYPES  stairs_down=0.77  stairs_up=0.53  boxes=0.77  rough=0.85  slope_down=0.97  slope_up=0.98  flat=1.00  stones=0.01  climb_up=0.60  climb_down=0.92  gap=0.71
+it=249 success=0.002 it=499 success=0.094 it=749 success=0.537 it=999 success=0.648 it=1249 success=0.727 it=1499 success=0.719 it=1749 success=0.746 it=1999 success=0.730 it=2249 success=0.746 it=2499 success=0.740 it=2749 success=0.770 it=2999 success=0.766 
+it=0 align=0.2964 dagger=0.2120 g_rms=0.0000 imag_cont=0.9998 imag_ret=22.7282 imag_rew=0.0417 loss=0.3779 pods=0.1363 train_success=0.000 episodes=0 t=83s

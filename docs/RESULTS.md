@@ -177,6 +177,8 @@ velocity, no command), goal features from a drifting odometry estimate, and terr
 | blind (none) | .000 .092 .391 .605 .623 .641 .639 .629 .666 **.672** .658 .658 | .652 / .632 (.642) | .632 / .637 (.634) |
 | noisy 12x8 heightmap | .002 .156 .465 .668 .719 .727 **.758** .727 .721 .752 .742 .758 | .730 / .751 (.740) | .753 / .746 (**.750**) |
 | noisy depth image (87x58) | .000 .252 .510 .658 .691 .736 .717 .744 .736 .730 **.754** .754 | .744 / .743 (**.744**) | .745 / .730 (.737) |
+| noisy depth image, rerun on mahamathi (same seed, other GPU) | .002 .094 .537 .648 .727 .719 .746 .730 .746 .740 **.770** .766 | .757 / .741 (.749) | .757 / .742 (**.750**) |
+| **P6: noisy depth image, PPO teacher** (.897) | .271 .623 .775 .801 .820 .820 .822 .826 .824 .830 **.834** .830 | .816 / .829 (**.823**) | .818 / .818 (.818) |
 
 Per tile, held-out final, mean of the two seeds (teacher D2A01 for reference):
 
@@ -190,6 +192,12 @@ Per tile, held-out final, mean of the two seeds (teacher D2A01 for reference):
 | rough | .73 | .76 | .75 | .97 |
 | flat / slopes | 1.00 / .9-1.0 | 1.00 / 1.0 | 1.00 / 1.0 | 1.00 |
 | stones | 0 | 0 | 0 | .05 |
+
+P6 per tile (held-out final, mean of seeds): stairs_up .97, boxes .98, rough .97, stairs_down .96, climb_up .75, gap **.33**,
+stones .01. The PPO teacher is far easier to imitate from the student's inputs: imitation loss at iteration 1500 is 0.13 vs 0.48
+with D2A01, and the PPO-teacher student reaches .82 by iteration 1250. Its only weak tile is gap (PPO itself .87), where the
+D2A01-teacher students do well (.71-.79): the two teachers' students fail on opposite tiles.
+**The deployable bar is .82 (P6); the D2A01-teacher depth student is ~7 points under it.**
 
 Reading: terrain perception adds ~10 points over blind (.64 -> .74-.75); depth matches the noisy heightmap (the depth pipeline
 loses nothing against the elevation-map route). All students plateau ~14 points below the teacher, already by iteration

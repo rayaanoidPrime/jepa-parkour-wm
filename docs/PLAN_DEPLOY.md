@@ -141,7 +141,7 @@ Depth as SVM (section 2). Proprio: Playground's existing sensor noise on the 48-
 | P3 | **Bounds** with the teacher frozen: (a) blind student (proprio history only), (b) student with a noisy 12 x 8 heightmap instead of depth, both by action distillation on real rollouts. **Done 2026-12-16** (`python -m jpw.student --terrain none|hmap`): blind **.642** held-out (best), noisy heightmap **.750** (final) | (a) gives the floor, (b) the ceiling for perception | done |
 | P4 | **Depth student by distillation** (teacher frozen, DAgger on real rollouts) | **Done 2026-12-16** (`--terrain depth`): **.744** held-out (best), .737 final; matches the heightmap student; all three plateau ~14 points under the teacher (.885). RESULTS section 3 | done |
 | P5 | **Depth student through imagination** (SVM route: rendered depth at imagined poses, imagined return + alignment, shared head, teacher co-trained) | beats P4 and the deployable PPO baseline (P6) | 1-2 runs |
-| P6 | **Deployable PPO baseline:** PPO teacher (.897) -> same depth student by DAgger | the fair bar for the deployable setting | 1 run |
+| P6 | **Deployable PPO baseline:** PPO teacher (.897) -> same depth student by DAgger | **Done 2026-12-16 (mahamathi): .823 held-out (best), .818 final**; gap .33 is its weak tile. The bar for P5 | done |
 | P7 | World-model upgrades (3.5) as single arms on the privileged task, folded into P5 if they help | held-out vs D2A01T | 2-3 runs |
 | P8 | Robustness: depth latency/noise sweep, held-out terrain seeds, odometry drift sweep | degradation curves | evals |
 
