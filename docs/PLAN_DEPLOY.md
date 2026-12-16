@@ -117,10 +117,14 @@ Depth as SVM (section 2). Proprio: Playground's existing sensor noise on the 48-
      vs .888 / .882 (.885) under mujoco 3.3.7: within eval noise (+-2-3 points), per tile similar (stairs_up .90/.91 vs .93/.93,
      climb_up .82/.89 vs .89/.88). The renderer check passes unchanged in the same environment (< 0.3 mm, 3.1 ms per 2048).
      So the simulator can move to 4.1 for the depth phase; the AMD cluster stays on 3.3.7 (no Warp there).
-  2. **Not inside `jax.jit`/`vmap(scan)`:** MuJoCo's docs say the renderer does not compose with `jax.vmap(jax.lax.scan)`; our
-     collection and imagination are jitted scans. The render calls would have to sit between jitted chunks (host loop over the
-     32 imagination steps), or go through mujoco_warp's JAX bindings (untested).
-  3. **NVIDIA only:** depth training cannot run on the AMD MI300X cluster.
+  2. **Inside `jax.jit` / `lax.scan`: RESOLVED (2026-12-16).** `jpw/depth.py` wraps the render as a Warp `jax_callable`
+     (`DepthCamera(...)(pos, quat)`), so it runs inside jitted scans (not under `jax.vmap`: call it on the whole batch).
+     Eager, jit and scan outputs are identical and match CPU `mj_ray` exactly (64 pixels); 32 sequential renders of 1024 images
+     inside one jitted scan take 57 ms. Collection with depth: observe 1.7 ms, teacher 0.5 ms, env step 4.8 ms per step at
+     1024 envs; a DAgger iteration (8 steps + 8 updates) about 0.1 s after a ~50 s compile. Trap: `MjSpec` heightfield
+     `userdata` only satisfies the compiler; the heights must be written into `mjm.hfield_data` after `compile()`.
+  3. **NVIDIA only (not fixable without our own renderer):** depth training cannot run on the AMD MI300X cluster. The
+     `hmap` and `none` student modes do not import Warp and run anywhere.
 - **Heightfield export used by the test** (run in the working venv):
   `python -c "import numpy as np, mujoco; from jpw import tgi_env; env,_=tgi_env.build_env(0,0.0,0.2,0.05); m=env._mj_model;
   g=[i for i in range(m.ngeom) if m.geom_type[i]==mujoco.mjtGeom.mjGEOM_HFIELD][0]; h=m.geom_dataid[g]; nr,nc=m.hfield_nrow[h],m.hfield_ncol[h];
@@ -133,9 +137,9 @@ Depth as SVM (section 2). Proprio: Playground's existing sensor noise on the 48-
 |---|---|---|---|
 | P0 | Held-out evals of D2A01T and D2A01S7 | **done**: D2A01T .853, D2A01S7 .605; teacher = **D2A01 `ckpt_final` (.885)** | done |
 | P1 | Depth renderer: **use MuJoCo Warp's batch renderer, do not write our own** | **done 2026-12-16** (section 3.7): matches CPU `mj_ray` to < 0.3 mm; 2048 x 87x58 in 3.1 ms | done |
-| P2 | Deployable-observation plumbing: `ac.student_obs` (proprio history, noisy odometry goal), depth in the env obs, replay stores depth or re-renders from `aux` | tests on CPU | none |
-| P3 | **Bounds** with the teacher frozen: (a) blind student (proprio history only), (b) student with a noisy 12 x 8 heightmap instead of depth, both by action distillation on real rollouts | (a) gives the floor, (b) the ceiling for perception | 2 runs |
-| P4 | **Depth student by distillation** (teacher frozen, DAgger on real rollouts) | the standard recipe; first deployable number | 1 run |
+| P2 | Deployable-observation plumbing | **done 2026-12-16**: `jpw/student.py` `Sensors` (10-step proprio history without linvel/command, odometry random walk -> goal features, terrain delayed 3 steps: depth / noisy heightmap / none), `tests/test_student.py` | done |
+| P3 | **Bounds** with the teacher frozen: (a) blind student (proprio history only), (b) student with a noisy 12 x 8 heightmap instead of depth, both by action distillation on real rollouts. Code done (`python -m jpw.student --terrain none|hmap`); smoke: `hmap` .609 held-in after 400 short iterations (1024 envs, ~2 min of training) | (a) gives the floor, (b) the ceiling for perception | 2 runs |
+| P4 | **Depth student by distillation** (teacher frozen, DAgger on real rollouts) | Code done (`--terrain depth`, needs `.[depth]` + NVIDIA); smoke .121 after 100 iterations (plumbing check only) | 1 run |
 | P5 | **Depth student through imagination** (SVM route: rendered depth at imagined poses, imagined return + alignment, shared head, teacher co-trained) | beats P4 and the deployable PPO baseline (P6) | 1-2 runs |
 | P6 | **Deployable PPO baseline:** PPO teacher (.897) -> same depth student by DAgger | the fair bar for the deployable setting | 1 run |
 | P7 | World-model upgrades (3.5) as single arms on the privileged task, folded into P5 if they help | held-out vs D2A01T | 2-3 runs |

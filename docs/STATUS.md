@@ -59,7 +59,9 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
 - **Teacher for the deployable phase:** D2A01 `ckpt_final` (.885), on HF `rayaanoidpr/jpw-runs`.
 - **Write-up:** `docs/paper/main.tex` draft; all result cells are filled; author fields in `refs.bib` are TODO. Compile with `pdflatex` + `bibtex`
   (no LaTeX on the laptop).
-- **Deployable policy:** `docs/PLAN_DEPLOY.md` milestones P0-P8; P1 (depth renderer) and P2 (observation plumbing) need no GPU.
+- **Deployable policy:** `docs/PLAN_DEPLOY.md` milestones P0-P8. Done 2026-12-16: P1 renderer (`jpw/depth.py`, MuJoCo Warp, runs inside
+  jitted scans), P2 plumbing and the DAgger student for P3/P4 (`jpw/student.py`, `--terrain depth|hmap|none`; depth needs `.[depth]` and
+  an NVIDIA GPU). Smoke runs only so far (hmap .609 held-in after ~2 min). Next: the P3/P4 runs (ask first), then P5 (imagination).
 
 ## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
 - **AMD** `ssh iisc_amd`, repo `~/jpw_baselines`, venv `~/venvs/jpw` (has `huggingface_hub`, can pull checkpoints from HF itself);

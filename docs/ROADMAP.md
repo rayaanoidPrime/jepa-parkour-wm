@@ -17,7 +17,7 @@ Loose ends (do when a GPU is free; none blocks Phase B):
 
 ## Phase B: write-up and deployable policy (now)
 1. **Write-up:** `docs/paper/main.tex` (+ `refs.bib`). Results filled; fill the TODO author fields in `refs.bib`.
-2. **Deployable policy:** `docs/PLAN_DEPLOY.md`. Order: P0 (= A-eval), P1 depth renderer, P2 observation plumbing (no GPU) -> P3 bounds
+2. **Deployable policy:** `docs/PLAN_DEPLOY.md` (P1, P2 and the P3/P4 code done 2026-12-16: `jpw/depth.py`, `jpw/student.py`). Order: P0 (= A-eval), P1 depth renderer, P2 observation plumbing (no GPU) -> P3 bounds
    (blind / noisy-heightmap students) -> P4 depth student by distillation -> P6 deployable PPO baseline -> P5 depth student trained
    through imagination (SVM route) -> P8 robustness. P7 (= A-wm, A-probe) alongside.
 
