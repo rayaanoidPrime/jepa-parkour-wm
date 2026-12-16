@@ -101,7 +101,7 @@ Depth as SVM (section 2). Proprio: Playground's existing sensor noise on the 48-
 
 | # | What | Test | GPU |
 |---|---|---|---|
-| P0 | Held-out evals of D2A01T and D2A01S7 (owed) | pick the teacher: D2A01T if held-out >= .85 | ~1 h |
+| P0 | Held-out evals of D2A01T and D2A01S7 | **done**: D2A01T .853, D2A01S7 .605; teacher = **D2A01 `ckpt_final` (.885)** | done |
 | P1 | Heightfield depth renderer in JAX + tests (matches MuJoCo's own depth render on a few poses to < 1 cm) + throughput at 2048 envs | renderer correct; cost per step known | ~0.5 h |
 | P2 | Deployable-observation plumbing: `ac.student_obs` (proprio history, noisy odometry goal), depth in the env obs, replay stores depth or re-renders from `aux` | tests on CPU | none |
 | P3 | **Bounds** with the teacher frozen: (a) blind student (proprio history only), (b) student with a noisy 12 x 8 heightmap instead of depth, both by action distillation on real rollouts | (a) gives the floor, (b) the ceiling for perception | 2 runs |

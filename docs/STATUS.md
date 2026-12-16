@@ -12,8 +12,8 @@ seed-to-seed spread is ~3-10 points. "Held-out" = `env.terrain_seed` 1 and 2 (sa
   backpropagating imagined returns. Task `Go1Tiles`: reach a goal 2.5-3.5 m away in 8 s on 11 terrain types x 10 levels.
 - **Phase A (privileged policy) is done.** The best agent, D2A01 (policy reads the model's decoded state, weak actor trust region),
   scores **.885 held-out** on its final checkpoint, against PPO .897 and mimic .778, with no late collapse [M, one seed].
-  D2A01T (+ tile prior) held .83-.86 in-run to 12k its without collapse [M, held-out pending]. The user accepted this level on
-  2026-12-16. The same recipe on seed 7 froze at ~.65 [M]: the result is seed-sensitive.
+  D2A01T (+ tile prior, seed 8) is also stable: held-out .856 best / .853 final [M]. The user accepted this level on 2026-12-16.
+  The same recipe on seed 7 peaks when the anchor switches on (.750) and declines slowly to .605 [M]: the result is seed-sensitive.
 - **Phase B (now):** a write-up (`docs/paper/main.tex`) and a **deployable policy** (depth camera + proprioception, no privileged
   inputs), planned in `docs/PLAN_DEPLOY.md`.
 
@@ -48,16 +48,16 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
    fixed-meaning input; the latent shifts as the encoder trains.
 2. **Late collapse is the policy drifting, not the model failing:** the late model still fits early data; the early model fails on the
    late policy's data; actor weights grow +40% [M, `collapse_check`].
-3. **Optimiser changes only move the collapse** (Muon earlier and faster, weight decay later) [M]. A trust region stops it: coef 1.0
-   freezes learning (.70), coef 0.1 keeps learning on seed 8 (.885) but freezes on seed 7 (~.65) [M].
+3. **Optimiser changes only move the collapse** (Muon earlier and faster, weight decay later) [M]. A trust region: coef 1.0
+   freezes learning (.70); coef 0.1 keeps learning on seed 8 (.885, and .853 with the tile prior) but on seed 7 only slows the decline (.750 -> .605) [M].
 4. **Practice on hard tiles helps** (tile prior: stairs_up .75 -> .90) more than representation add-ons (INTACT head, finer policy
    heightmap, dropping foot height) [M].
 5. Stones is ~0 for every agent including PPO [M]. Remaining gap to PPO: stairs_up and boxes (-.05 each); we beat PPO on gap [M].
 
 ## 5. Open items
-- **Owed evals:** held-out (best + final) and diagnosis of D2A01T and D2A01S7; checkpoints on HF `rayaanoidpr/jpw-runs`, logs copied to
-  `C:\Users\Rayaan\WM\hf_runs\`. Needs a GPU (AMD or a new sandbox). B1's held-out eval was never run (checkpoint on AMD only).
-- **Write-up:** `docs/paper/main.tex` draft; numbers marked `\pending` fill in from the owed evals. Compile with `pdflatex` + `bibtex`
+- **Evals done 2026-12-16** (sb-44ea): D2A01T .856/.853, D2A01S7 .750/.605 (RESULTS 2.2). B1's held-out eval was never run (checkpoint on AMD only).
+- **Teacher for the deployable phase:** D2A01 `ckpt_final` (.885), on HF `rayaanoidpr/jpw-runs`.
+- **Write-up:** `docs/paper/main.tex` draft; all result cells are filled; author fields in `refs.bib` are TODO. Compile with `pdflatex` + `bibtex`
   (no LaTeX on the laptop).
 - **Deployable policy:** `docs/PLAN_DEPLOY.md` milestones P0-P8; P1 (depth renderer) and P2 (observation plumbing) need no GPU.
 
@@ -67,4 +67,4 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
 - **molab sandboxes**: ephemeral (every one so far was reclaimed, HTTP 410). Build a fresh repo/venv (`/marimo/jpwN`, `/marimo/veN`;
   pre-existing `/marimo/jpw*`, `ve*` are broken root-owned leftovers). Max 3 GPU processes. Stagger launches (menagerie clone race).
   Always run `tools/sync_to_hf.py` beside training (412 clashes between two syncs are harmless).
-- None live as of 2026-12-16.
+- sb-44ea1faca192f026 live as of 2026-12-16 (repo `/marimo/jpw9`, venv `/marimo/ve9`; no HF token stored there; nothing running).

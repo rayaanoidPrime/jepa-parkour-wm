@@ -27,8 +27,8 @@ layouts, against 89.7\% for PPO trained with 4.5$\times$ more environment steps 
 baseline. Two findings drive this result. First, what the policy reads matters more than most training changes: reading the
 model's \emph{decoded} physical state instead of its latent raises held-out success from 74.5\% to 78.3\% (same seed).
 Second, the late-training collapse that affects every long run is caused by the policy drifting, not by the world model
-losing accuracy; a weak trust region towards a slowly moving copy of the actor removes it. The trust-region result does not
-replicate on a second seed, and all results are single seeds; we report this explicitly.
+losing accuracy; a weak trust region towards a slowly moving copy of the actor removes it on two of three runs and slows it on the third.
+All configurations are single seeds; we report the failed replication explicitly.
 The policy still reads privileged simulator inputs; we outline a route to a depth-camera policy trained through the same model.
 \end{abstract}
 
@@ -48,7 +48,7 @@ Our contributions are:
   \item A controlled comparison of policy inputs (latent, latent plus decoded state, decoded state, exact state) showing that
         a fixed-meaning decoded input is a large part of the gap between latent and exact-state policies.
   \item A diagnosis of late-training collapse that separates world-model drift from policy drift, and a weak actor trust region
-        that removes the collapse on one seed.
+        that removes the collapse on two of three runs.
   \item A set of negative results (optimizers, auxiliary heads, perception add-ons) with the same protocol.
 \end{itemize}
 
@@ -117,8 +117,8 @@ JEPA, decoded input (D2) & 24.6M & -- & .783 \\
 \quad + tile prior (D2T) & 24.6M & .836 & .820 \\
 \quad 12k its, seed 8 (D2-12k) & 49.2M & .850 & .545 \\
 \quad 12k, trust region 0.1, seed 8 (D2A01) & 49.2M & .878 & \textbf{.885} \\
-\quad 12k, trust region 0.1, seed 7 (D2A01S7) & 49.2M & \pending & \pending\ (in-run .600) \\
-\quad 12k, trust region 0.1 + tile prior (D2A01T) & 49.2M & \pending & \pending\ (in-run .854) \\
+\quad 12k, trust region 0.1, seed 7 (D2A01S7) & 49.2M & .750 & .605 \\
+\quad 12k, trust region 0.1 + tile prior (D2A01T) & 49.2M & .856 & .853 \\
 \bottomrule\end{tabular}\end{table}
 
 Table~\ref{tab:main}: with the decoded input and a weak trust region, the final checkpoint of a 12k run reaches .885, within
@@ -189,13 +189,17 @@ Muon, seed 7 (6k) & .779 (1,500) & .373 & .780 / .257 \\
 AdamW, weight decay 0.1 & .768 (5,500) & collapsed & .761 / -- \\
 trust region 1.0 & .737 (6,000) & .687 & .720 / .700 \\
 trust region 0.1 & .876 (10,500) & .871 & .878 / .885 \\
-trust region 0.1, seed 7 & .748 (3,000) & .600 & \pending \\
+trust region 0.1, seed 7 & .748 (3,000) & .600 & .750 / .605 \\
+trust region 0.1 + tile prior & .863 (7,000) & .854 & .856 / .853 \\
 \bottomrule\end{tabular}\end{table}
 Optimizer changes move the collapse in time but do not remove it (Table~\ref{tab:fixes}); Muon learns fastest and collapses
 earliest. A trust region removes it: at $c=1$ the policy stops improving at about .70; at $c=0.1$ on seed 8 it keeps improving to the
 end of training, and a collapse check between iterations 10,500 and 12,000 finds no model shift (err@32 within 2.56--2.58 in all four
-cells) and 8\% actor weight growth. On seed 7 the same setting holds the policy near the level it had when the trust region
-switched on (about .65). The trust region thus prevents the decline but can also freeze a policy that has not yet reached a good level.
+cells) and 8\% actor weight growth. With the tile prior on seed 8 it is also stable (held-out .856 best, .853 final) but 3 points lower. On seed 7, however, the best
+checkpoint is the one at which the trust region switched on (.750), and the policy then declines slowly to .605, with the same
+signature as the unregularised collapse (stairs up .02, tilt terminations 24\%, imagined/real reward 1.27, imagined survival .951 vs
+real .853). The weak trust region therefore slows the collapse on every run we have and removes it on two of three; it is not a
+reliable fix.
 
 \subsection{Other changes}
 With the same protocol (seed 7, 6k iterations, held-out, best / final checkpoint): a fixed prior over-sampling hard tiles
@@ -207,7 +211,7 @@ states all reduced success relative to the latent control, and stacking them red
 
 \section{Limitations}\label{sec:limits}
 \textbf{Seeds.} Every arm is a single seed; the same recipe varies by 3--10 points across seeds (D2: .789 vs .857 in-run at the same
-iteration; trust region 0.1: .885 vs about .65). Our headline number should be read as ``achievable'', not as an expected value.
+iteration; trust region 0.1: .885 vs .605 held-out, final checkpoints). Our headline number should be read as ``achievable'', not as an expected value.
 \textbf{Checkpoint selection.} ``best'' checkpoints are selected on training-terrain evaluations, which are close to but not independent
 of the held-out layouts (same tile families).
 \textbf{Privileged inputs.} The encoder reads noise-free simulator quantities and a ground-truth heightmap; goal features come from the
