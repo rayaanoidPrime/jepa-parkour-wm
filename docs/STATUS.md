@@ -63,8 +63,9 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
   jitted scans), P2 plumbing and the DAgger student for P3/P4 (`jpw/student.py`, `--terrain depth|hmap|none`; depth needs `.[depth]` and
   an NVIDIA GPU). P3/P4 done: blind .642, noisy heightmap .750, depth .744 held-out (RESULTS section 3). sb-44ea was reclaimed (HTTP 410) on
   2026-12-16 with P6 (PPO teacher -> depth student) mid-run and the P5 smoke test (`jpw/student_imag.py`) just started: both lost,
-  and so were the DAgger student checkpoints (no HF token there). Code is in the repo; rerun on the next sandbox: P3/P4 chain
-  (~1.5 h), P6, then the P5 smoke (`python -m jpw.student_imag --init <depth DAgger ckpt>`; launch with setsid).
+  and so were the DAgger student checkpoints (no HF token there). Code is in the repo; rerun 2026-12-16 on the CDS mahamathi
+  cluster (NVIDIA, `ssh mahamathi`, repo `~/jpw`, venv `~/venvs/depth` with Warp's CUDA 12 wheel: the PyPI wheel needs a CUDA 13
+  driver, the nodes have 12.4): job 87403 = depth DAgger (D2A01) -> P5, job 87404 = P6; `slurm/cds_student.sbatch`, HF sync on.
 
 ## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
 - **AMD** `ssh iisc_amd`, repo `~/jpw_baselines`, venv `~/venvs/jpw` (has `huggingface_hub`, can pull checkpoints from HF itself);
