@@ -1,10 +1,10 @@
 # jepa-parkour-wm
 
-> **Start here: `docs/HANDOFF.md`** (goal, rules, results, infrastructure, next steps). Index of all docs: `docs/README.md`.
+> **Start here: `docs/STATUS.md`** (where the project stands, decisions, current recipe, next steps). Index of all docs: `docs/README.md`.
 
 Train a **JEPA-style world model** of a Unitree Go1 in MuJoCo MJX, and a **goal-reaching policy inside it** with
 imagined rollouts, on a grid of procedural terrains (stairs, slopes, boxes, rough ground, stepping stones, climbs,
-gaps) with a success-guided curriculum. It follows Terrain-Grounded Imagination (TGI) and SuperMimic: the policy
+gaps). Best result so far: a policy reading the model's decoded state reaches .885 held-out success (PPO .897), see `docs/STATUS.md`. It follows Terrain-Grounded Imagination (TGI) and SuperMimic: the policy
 learns by backpropagating through the learned world model (trained jointly, not frozen). The stack is JAX + MuJoCo MJX (MuJoCo Playground) on AMD
 MI300X under ROCm (bare-metal virtualenv, no container), Slurm for jobs, Weights & Biases for tracking.
 
@@ -21,8 +21,8 @@ MI300X under ROCm (bare-metal virtualenv, no container), Slurm for jobs, Weights
 | Heads | Exact physical state decoder (velocities, gravity, joint state, foot state), per-foot contact, and auxiliary reward / continue heads |
 | Reward | AME2 goal-reaching reward computed analytically from the decoded state (`jpw/goal_task.py`) |
 | Terrain grounding | In imagination the pose is integrated from decoded velocities; goal features and the heightmap are recomputed there by differentiable bilinear lookups in the true terrain |
-| Policy learning | Actor backpropagates lambda-returns through `H`-step imagined rollouts; the critic regresses the returns. Stabilisers: fixed action noise 0.1, EMA actor, element-wise gradient clip, cosine LR decay |
-| Curriculum | Per-tile success EMA drives which difficulty level is sampled next (`jpw/curriculum.py`) |
+| Policy learning | Gradients of lambda-returns through `H`-step imagined rollouts; actor update by PODS regression (per-sample clipped cotangents), critic regresses the returns. Current best: policy reads the decoded state, plus a weak trust region to a slow copy of the actor |
+| Curriculum | Optional success-guided sampler (`jpw/curriculum.py`, off in current runs) and a fixed tile prior (`env.type_boost`) |
 
 Code map (`jpw/`): `tgi_env.py` (Go1Tiles env, per-episode respawn), `terrain_grid.py` (the 11 x 10 tile grid),
 `goal_task.py` (pose integration, goal features, reward), `go1_state.py` (physical-state layout), `models.py`,
@@ -40,7 +40,7 @@ model/optimism diagnostics), `spec.py`, `tracker_eval.py`, `video.py`. Experimen
 
 ## Running
 
-> Current practice (2026-12-13): 6k-iteration single-seed arms from `tools/arms_ladder.py`, launched with `slurm/amd_pair.sbatch` (AMD) or `tools/run_detached.sh` (molab), one overwritten checkpoint (`train.ckpt_overwrite=true`), held-out eval with `slurm/amd_eval.sbatch`. The commands below are the original generic ones; the 20k `tiles-long` run is historical. See `docs/HANDOFF.md`.
+> Current practice (2026-12-16): 6k/12k-iteration single-seed arms from `tools/arms_ladder.py`, launched with `slurm/amd_pair.sbatch` (AMD) or `tools/run_detached.sh` (molab), one overwritten checkpoint (`train.ckpt_overwrite=true`), held-out eval with `slurm/amd_eval.sbatch`. The commands below are the original generic ones; the 20k `tiles-long` run is historical. See `docs/STATUS.md`.
 
 ```bash
 # short check on real MJX envs (about a minute on one GPU)

@@ -1,3 +1,5 @@
+> **Archived 2026-12-16** (formerly `docs/HANDOFF.md`). Current state: `docs/STATUS.md`. Kept for the infrastructure traps (section 4), retractions (11), literature index (12) and the run-by-run log (9).
+
 # HANDOFF - everything we know about jepa-parkour-wm (written 2026-12-13)
 
 Read this first. It is written for an agent (or person) who has never seen this project. It states the goal, the user's

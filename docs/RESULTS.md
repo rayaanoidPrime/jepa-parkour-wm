@@ -1,6 +1,6 @@
-# RESULTS - every number we have (consolidated 2026-12-13)
+# RESULTS - every number we have (consolidated 2026-12-13, updated 2026-12-16)
 
-Single seeds unless stated; 256-episode evals are +-10-15 points, 1,024-episode +-2-3. Evidence tags: [M] measured, [L] read in a paper. Context, rules and interpretation: `docs/HANDOFF.md`. Raw logs (verbatim, by era): `docs/results/raw_1_*.txt` (dip era 2026-12-05..08), `raw_2_*` (ablations, failure bank, planner 12-09..10), `raw_3_*` (baselines, hierarchy), `raw_4_*` (control era 12-11..13). Evals before commit `415516a` were biased low (HANDOFF section 11).
+Single seeds unless stated; 256-episode evals are +-10-15 points, 1,024-episode +-2-3. Evidence tags: [M] measured, [L] read in a paper. Context, rules and interpretation: `docs/STATUS.md`. Raw logs (verbatim, by era): `docs/results/raw_1_*.txt` (dip era 2026-12-05..08), `raw_2_*` (ablations, failure bank, planner 12-09..10), `raw_3_*` (baselines, hierarchy), `raw_4_*` (control era 12-11..13). Evals before commit `415516a` were biased low (`docs/archive/status_log_2026-12-16.md` section 11).
 
 ## 1. Baselines (the bars to beat)
 

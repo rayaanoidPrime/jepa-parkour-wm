@@ -1,0 +1,231 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage[numbers]{natbib}
+\usepackage{hyperref}
+
+\newcommand{\pending}{\textcolor{red}{\textbf{[pending]}}}
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{Learning Quadruped Terrain Locomotion by Backpropagating\\through a JEPA Latent World Model}
+\author{\todo{authors}}
+\date{Draft, 16 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We train a goal-reaching locomotion policy for a simulated Unitree Go1 entirely inside a learned
+joint-embedding predictive (JEPA) world model, by backpropagating imagined returns through the model.
+The model is a latent predictor trained against an exponential-moving-average target encoder, grounded by a decoder to
+the robot's physical state; reward and termination are computed analytically from the decoded state.
+On a benchmark of 11 terrain types $\times$ 10 difficulty levels, our best agent reaches 88.5\% success on held-out terrain
+layouts, against 89.7\% for PPO trained with 4.5$\times$ more environment steps and 77.8\% for a physical-state world-model
+baseline. Two findings drive this result. First, what the policy reads matters more than most training changes: reading the
+model's \emph{decoded} physical state instead of its latent raises held-out success from 74.5\% to 78.3\% (same seed).
+Second, the late-training collapse that affects every long run is caused by the policy drifting, not by the world model
+losing accuracy; a weak trust region towards a slowly moving copy of the actor removes it. The trust-region result does not
+replicate on a second seed, and all results are single seeds; we report this explicitly.
+The policy still reads privileged simulator inputs; we outline a route to a depth-camera policy trained through the same model.
+\end{abstract}
+
+\section{Introduction}
+Model-based reinforcement learning promises sample efficiency by training a policy in imagination.
+For legged locomotion, recent work trains policies by first-order gradients through learned \emph{physical-state} models
+with terrain looked up geometrically \citep{tgi,supermimic,svm}. Latent world models of the JEPA family
+\citep{ijepa,vicreg} learn representations without reconstruction, but in control they have been used with sampling planners and
+short horizons, or as perception encoders, rather than for training a policy by analytic gradients over long horizons
+(our literature search, not exhaustive).
+
+We ask whether a JEPA latent world model can support this kind of policy learning on contact-rich terrain locomotion.
+Our contributions are:
+\begin{itemize}
+  \item An agent that trains a quadruped goal-reaching policy by backpropagating 32-step imagined returns through a JEPA latent
+        world model with a physical-state decoder, reaching 88.5\% held-out success on an 11-terrain benchmark (PPO: 89.7\%).
+  \item A controlled comparison of policy inputs (latent, latent plus decoded state, decoded state, exact state) showing that
+        a fixed-meaning decoded input is a large part of the gap between latent and exact-state policies.
+  \item A diagnosis of late-training collapse that separates world-model drift from policy drift, and a weak actor trust region
+        that removes the collapse on one seed.
+  \item A set of negative results (optimizers, auxiliary heads, perception add-ons) with the same protocol.
+\end{itemize}
+
+\section{Related work}
+\paragraph{Policy learning through learned models.} Dreamer \citep{dreamerv3} backpropagates value estimates through a latent
+model with stochastic latents and reconstruction. Terrain-Grounded Imagination (TGI) \citep{tgi} and SuperMimic \citep{supermimic}
+train legged policies by first-order gradients through physical-state models; terrain features are recomputed geometrically at
+the imagined pose, which their ablations find essential. Super Visual Mimic (SVM) \citep{svm} extends this to a depth-camera
+humanoid policy by ray-casting depth at imagined states. We keep the analytic terrain lookups and the analytic reward but replace
+the physical-state model by a JEPA latent model with a decoder.
+\paragraph{JEPA world models.} I-JEPA \citep{ijepa} predicts target-encoder embeddings; VICReg \citep{vicreg} prevents collapse.
+\paragraph{Plasticity and collapse in RL.} Long training can degrade policies through loss of plasticity \citep{primacy,mindmodel};
+our diagnostic (Section~\ref{sec:collapse}) finds that in our setting the world model keeps its accuracy and the policy moves first.
+\paragraph{Vision-based parkour.} Privileged-teacher/depth-student distillation is the standard recipe
+\citep{agarwal,parkour,extremeparkour}; SVM trains the student through the world model in a single stage.
+
+\section{Setup}
+\paragraph{Task.} \texttt{Go1Tiles} is a MuJoCo MJX \citep{playground} heightfield of $11\times10$ tiles of 8\,m (5\,cm cells): stairs
+down/up, boxes, rough ground, slopes down/up, flat, stepping stones, climb up/down and gaps, at 10 difficulty levels scaled to the
+Go1. An episode spawns the robot on a tile with a random heading and a goal 2.5--3.5\,m away; it lasts 400 steps (8\,s at 50\,Hz)
+and terminates on excessive tilt, belly contact, falling or leaving the tile. Success means ending within 0.5\,m of the goal.
+The reward is a goal-reaching reward without alive bonus and with a termination penalty.
+\paragraph{Evaluation.} Each evaluation plays 1,024 episodes, uniform over tiles, with the deterministic policy, one full episode
+per environment. \emph{Held-out} uses terrain seeds 1 and 2 (same tile families, new random layouts); we report the mean of both.
+A 1,024-episode evaluation has a standard error of about 1--1.5 points; seed-to-seed spread is larger (Section~\ref{sec:limits}).
+\paragraph{Observations.} The 176-d observation contains a noisy 48-d proprioceptive state, a 123-d noise-free privileged block
+(including actuator forces, contacts and foot velocities) and 5 goal features from the true pose, plus a $12\times8$ heightmap
+($\approx$0.13\,m cells). All agents in this paper use privileged inputs (Section~\ref{sec:deploy}).
+\paragraph{Baselines.} PPO \citep{ppo} with a success-based terrain curriculum, 4,500 iterations (221M environment steps), and
+\emph{mimic}, a physical-state world model with the same actor update as ours (SuperMimic-style \citep{supermimic}).
+
+\section{Method}
+\paragraph{World model.} An encoder maps observation and heightmap to a 256-d layer-normalised latent $z_t$ (MLP plus a heightmap CNN).
+A residual predictor $z_{t+1}=z_t+f(z_t,a_t,h_t)$ (3$\times$512 MLP) is conditioned on terrain features $h_t$, the heightmap at the
+robot pose. It is trained on 8-step open-loop rollouts to match an EMA target encoder (rate 0.995), with VICReg variance and
+covariance terms. A decoder maps $z$ to physical-state groups (base linear and angular velocity, gravity direction, joint
+positions, velocities and torques, foot velocities, heights and positions relative to the base), weighted by
+$1/\text{nominal error}^2$, plus per-foot contact heads.
+\paragraph{Imagination.} From replayed start states we roll the model forward for $H=32$ steps under the current policy.
+The base pose is integrated from decoded velocities; goal features and the heightmap are recomputed at the integrated pose by
+differentiable lookups in the true terrain; reward and termination are evaluated analytically on the decoded state with the same
+function the simulator uses. Real and imagined rewards therefore differ only by model error.
+\paragraph{Policy update.} The critic regresses $\lambda$-returns ($\gamma=0.99$, $\lambda=0.95$). The actor uses PODS-style
+regression: the gradient of the negative return with respect to each action, clipped per sample and per step at 3$\times$ the batch
+median, defines a target $a-\eta\,g/\mathrm{rms}(g)$ ($\eta=0.05$) that the actor regresses onto for 4 steps.
+Adam, learning rate $3\cdot10^{-4}$. Each iteration collects 2 steps from 2,048 environments and runs 8 world-model and 8
+actor-critic updates; a 12k-iteration run uses 49.2M environment steps.
+\paragraph{Policy input.} The \emph{latent} control reads $[z_t,\ \text{goal},\ \text{heightmap}]$. Our \emph{decoded-state} agent
+(D2) reads $[\mathrm{dec}(\mathrm{enc}(o_t)),\ \text{goal},\ \text{heightmap}]$ in the real environment and
+$[\mathrm{dec}(\hat z_t),\ldots]$ in imagination, so its input has fixed physical meaning in both.
+\paragraph{Actor trust region.} After iteration 3,000 we add $c\,\lVert\pi(s)-\bar\pi(s)\rVert^2$ to the actor loss, where $\bar\pi$
+is an EMA copy of the actor (rate 0.9999) and $c\in\{1.0, 0.1\}$.
+
+\section{Results}
+\subsection{Main result}
+\begin{table}[h]\centering
+\caption{Held-out success (mean of terrain seeds 1 and 2, 1,024 episodes each). Single seeds. ``best'' is the checkpoint with the
+highest in-run evaluation on training terrain.}
+\label{tab:main}
+\begin{tabular}{lccc}\toprule
+Agent & Env.\ steps & best ckpt & final ckpt \\\midrule
+PPO (curriculum) & 221M & -- & .897 \\
+mimic (physical-state model) & \todo{check} & -- & .778 \\\midrule
+JEPA, latent input (control) & 24.6M & -- & .745 \\
+JEPA, decoded input (D2) & 24.6M & -- & .783 \\
+\quad + tile prior (D2T) & 24.6M & .836 & .820 \\
+\quad 12k its, seed 8 (D2-12k) & 49.2M & .850 & .545 \\
+\quad 12k, trust region 0.1, seed 8 (D2A01) & 49.2M & .878 & \textbf{.885} \\
+\quad 12k, trust region 0.1, seed 7 (D2A01S7) & 49.2M & \pending & \pending\ (in-run .600) \\
+\quad 12k, trust region 0.1 + tile prior (D2A01T) & 49.2M & \pending & \pending\ (in-run .854) \\
+\bottomrule\end{tabular}\end{table}
+
+Table~\ref{tab:main}: with the decoded input and a weak trust region, the final checkpoint of a 12k run reaches .885, within
+1.2 points of PPO with 4.5$\times$ fewer environment steps, and above the physical-state baseline. Per tile (Table~\ref{tab:tiles}),
+the remaining gap to PPO is on stairs up and boxes; the JEPA agent is better on gaps. Stepping stones is near zero for every agent.
+
+\begin{table}[h]\centering
+\caption{Held-out success per tile type (seed 1 / seed 2) for D2A01's final checkpoint and PPO.}
+\label{tab:tiles}
+\begin{tabular}{lcc}\toprule
+Tile & D2A01 & PPO \\\midrule
+stairs down & .98 / .96 & .99 \\
+stairs up & .93 / .93 & .98--.99 \\
+boxes & .93 / .94 & .99--1.00 \\
+rough & .98 / .96 & .98--1.00 \\
+climb up & .89 / .88 & .89--.93 \\
+gap & .96 / .94 & .86--.88 \\
+stones & .05 / .05 & .02--.08 \\
+slopes, flat, climb down & 1.00 / .99 & $\approx$1.00 \\
+\bottomrule\end{tabular}\end{table}
+
+\subsection{What the policy reads}
+\begin{table}[h]\centering
+\caption{Policy input, seed 7, 6k iterations, held-out. All world models read the same privileged observation.}
+\label{tab:input}
+\begin{tabular}{lc}\toprule
+Policy input & Held-out \\\midrule
+latent $z$ (control) & .745 \\
+latent + decoded state (D1) & .500 \\
+decoded state $\mathrm{dec}(\mathrm{enc}(o))$ (D2) & .783 \\
+exact simulator state, decoder-only latent (L1) & .811 \\
+exact simulator state, JEPA latent (L2) & .822 \\
+\bottomrule\end{tabular}\end{table}
+
+The encoder of every agent reads the same privileged observation, so the latent is not information-poorer than the exact state.
+Reading the decoded state closes about half of the latent-to-exact-state gap (Table~\ref{tab:input}); concatenating latent and
+decoded state is the worst option and collapses late. Our interpretation is that the latent's coordinates move as the encoder
+trains, so the policy chases a non-stationary input, while decoded quantities keep their meaning; we have not isolated this.
+The decoded agent also removes the systematic over-prediction of imagined progress seen in the latent control (imagined/real reward
+1.04 vs 1.17).
+
+\subsection{Late-training collapse}\label{sec:collapse}
+Without a trust region, success peaks and then declines (D2-12k: .857 in-run at iteration 6,000, .588 at 11,500).
+To ask whether the world model or the policy causes this, we evaluate the early (iteration 6,000) and late (12,000) world models on
+data collected by the early and late policies (Table~\ref{tab:cc}).
+\begin{table}[h]\centering
+\caption{Decoded-state error (nominal units) of early/late world models on early/late policy data, D2-12k, training terrain.}
+\label{tab:cc}
+\begin{tabular}{llccc}\toprule
+World model & Data from & err@1 & err@8 & err@32 \\\midrule
+early & early policy & 1.48 & 2.21 & 2.81 \\
+early & late policy & 1.84 & 3.06 & 4.67 \\
+late & early policy & 1.44 & 2.38 & 3.06 \\
+late & late policy & 1.51 & 2.29 & 3.14 \\
+\bottomrule\end{tabular}\end{table}
+The late model fits both datasets; the early model fails on the late policy's data. Between the two checkpoints actor weight norm
+grows 40\% (world model 19\%), terminations per step rise 7$\times$, and dormant units stay near zero. The policy moves into new,
+fall-prone states first; the model follows. This rules out world-model plasticity loss as the primary cause in this run.
+
+\begin{table}[h]\centering
+\caption{Changes aimed at the collapse (12k iterations, seed 8 unless noted). In-run success on training terrain.}
+\label{tab:fixes}
+\begin{tabular}{lccc}\toprule
+Change & peak (iteration) & final & held-out best / final \\\midrule
+none (Adam) & .857 (6,000) & .588 & .850 / .545 \\
+Muon & .877 (2,500) & collapsed & .879 / -- \\
+Muon, seed 7 (6k) & .779 (1,500) & .373 & .780 / .257 \\
+AdamW, weight decay 0.1 & .768 (5,500) & collapsed & .761 / -- \\
+trust region 1.0 & .737 (6,000) & .687 & .720 / .700 \\
+trust region 0.1 & .876 (10,500) & .871 & .878 / .885 \\
+trust region 0.1, seed 7 & .748 (3,000) & .600 & \pending \\
+\bottomrule\end{tabular}\end{table}
+Optimizer changes move the collapse in time but do not remove it (Table~\ref{tab:fixes}); Muon learns fastest and collapses
+earliest. A trust region removes it: at $c=1$ the policy stops improving at about .70; at $c=0.1$ on seed 8 it keeps improving to the
+end of training, and a collapse check between iterations 10,500 and 12,000 finds no model shift (err@32 within 2.56--2.58 in all four
+cells) and 8\% actor weight growth. On seed 7 the same setting holds the policy near the level it had when the trust region
+switched on (about .65). The trust region thus prevents the decline but can also freeze a policy that has not yet reached a good level.
+
+\subsection{Other changes}
+With the same protocol (seed 7, 6k iterations, held-out, best / final checkpoint): a fixed prior over-sampling hard tiles
+(D2T: .836 / .820; stairs up .75$\to$.90) helped most; a finer policy-only heightmap (.819 / .831) helped less; an INTACT-style
+local-intent action head on the encoder (.815 / .758), fall-aware imagination with a learned continuation and risk head
+(.760 final), and removing the poorly observable absolute foot height from the decoder (.708 final) did not help.
+Earlier in the project, a success-adaptive curriculum, foot terrain patches in the dynamics, imagination noise and prioritised start
+states all reduced success relative to the latent control, and stacking them reduced it to .09.
+
+\section{Limitations}\label{sec:limits}
+\textbf{Seeds.} Every arm is a single seed; the same recipe varies by 3--10 points across seeds (D2: .789 vs .857 in-run at the same
+iteration; trust region 0.1: .885 vs about .65). Our headline number should be read as ``achievable'', not as an expected value.
+\textbf{Checkpoint selection.} ``best'' checkpoints are selected on training-terrain evaluations, which are close to but not independent
+of the held-out layouts (same tile families).
+\textbf{Privileged inputs.} The encoder reads noise-free simulator quantities and a ground-truth heightmap; goal features come from the
+true pose. None of the agents here is deployable.
+\textbf{Simulation only.} No hardware experiments.
+
+\section{Towards a deployable policy}\label{sec:deploy}
+The world model, critic and reward are only needed during training and may keep privileged inputs; only the actor must be
+deployable. Following SVM \citep{svm}, we plan a depth-plus-proprioception student trained through the same world model: depth is
+ray-cast from the imagined pose on the known heightfield (no gradient through the renderer), the student shares the action head with
+the privileged policy and is pulled towards its latent. A distilled depth student and a PPO-teacher depth student serve as baselines.
+Plan and milestones: \texttt{docs/PLAN\_DEPLOY.md}.
+
+\section{Conclusion}
+A JEPA latent world model with a physical-state decoder supports first-order policy learning for quadruped terrain locomotion at a
+level close to PPO, provided the policy reads the decoded state rather than the latent and the actor is kept from drifting late in
+training. Making these results robust across seeds and removing the privileged inputs are the next steps.
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+\end{document}

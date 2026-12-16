@@ -1,0 +1,70 @@
+# STATUS - where the project stands (updated 2026-12-16)
+
+The one document to read first. Numbers live in `docs/RESULTS.md`; the plan in `docs/ROADMAP.md` and `docs/PLAN_DEPLOY.md`.
+The full chronological log this file replaces is `docs/archive/status_log_2026-12-16.md` (infrastructure traps, retractions,
+literature index, every past decision in detail).
+
+Evidence tags: [M] measured by us, [L] read in a paper, [I] inference, [H] hypothesis. A 1,024-episode eval is +-2-3 points;
+seed-to-seed spread is ~3-10 points. "Held-out" = `env.terrain_seed` 1 and 2 (same tile families, new layouts).
+
+## 1. The project in five lines
+- A JEPA-style latent world model of a Unitree Go1 (MuJoCo MJX / Playground) and a goal-reaching policy trained inside it by
+  backpropagating imagined returns. Task `Go1Tiles`: reach a goal 2.5-3.5 m away in 8 s on 11 terrain types x 10 levels.
+- **Phase A (privileged policy) is done.** The best agent, D2A01 (policy reads the model's decoded state, weak actor trust region),
+  scores **.885 held-out** on its final checkpoint, against PPO .897 and mimic .778, with no late collapse [M, one seed].
+  D2A01T (+ tile prior) held .83-.86 in-run to 12k its without collapse [M, held-out pending]. The user accepted this level on
+  2026-12-16. The same recipe on seed 7 froze at ~.65 [M]: the result is seed-sensitive.
+- **Phase B (now):** a write-up (`docs/paper/main.tex`) and a **deployable policy** (depth camera + proprioception, no privileged
+  inputs), planned in `docs/PLAN_DEPLOY.md`.
+
+## 2. Standing decisions (user)
+| Date | Decision |
+|---|---|
+| 12-05..07 | Keep the JEPA latent; decoder heads give the exact physical state; reward and termination are computed analytically from it. Skills from reward only (no mocap). |
+| 12-10 | No CEM/MPPI/MPC planners (we train a policy). Second seed only for arms that look promising. Descriptive run names. |
+| 12-10 | Storage: one overwritten `ckpt_latest` + `ckpt_best` (+ `ckpt_final`) per run; delete checkpoints (never logs) of weak arms. |
+| 12-11 | Exact simulator state is not an allowed policy input (L1/L2 are diagnostics only). |
+| 12-12 | The HF token goes on a sandbox only with approval for that sandbox, and is deleted when its runs are done. |
+| 12-16 | D2A01/D2A01T's level is good enough for the privileged phase. Next: the write-up and a deployable (depth) policy. The physical-state world model and a teacher/reference policy (from SVM) are now in scope as parts of the deployable plan. |
+
+Process rules: report polls as a table (machine, run, roadmap stage, status, eval curve, held-out). After a run finishes: held-out
+evals (seeds 1, 2; best and final checkpoints), `jpw.diagnose --late`, record in `RESULTS.md` + `docs/results/raw_*.txt`, commit.
+Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you started; ask before launching training.
+
+## 3. The agent (current best recipe, `tools/arms_ladder.py` D2A01)
+- **World model** (`jpw/agent.py`, `jpw/models.py`): encoder `(176-d obs incl. the 123-d privileged block, 12x8 heightmap) -> z`
+  (256-d), EMA target (0.995), VICReg; residual latent dynamics (3 x 512) conditioned on the heightmap at the integrated pose, 8-step
+  open-loop loss; decoder to physical-state groups (`jpw/go1_state.py`) with nominal-error weights.
+- **Imagination:** H=32, pose integrated from decoded velocities, goal features and heightmap recomputed there; reward and
+  termination analytic (`jpw/goal_task.py`).
+- **Policy:** reads `decode(encode(obs))` + goal + heightmap (`ac.state_input ac.decoded_only`); PODS actor update (eta .05, 4 steps,
+  per-sample cotangent clip 3); trust region to a slow EMA copy of the actor (`ac.anchor_coef=0.1`, from it 3000); Adam 3e-4.
+- **Baselines:** `jpw/ppo.py` (PPO .897 held-out), `jpw/mimic.py` (physical-state model + PODS, .778).
+- Diagnostics: `jpw/diagnose.py` (per-tile success, termination causes, imagined vs real reward/survival), `tools/collapse_check.py`
+  (does the model or the policy move first), `tools/decoder_check.py`.
+
+## 4. What we learned (details and numbers in RESULTS 2.2)
+1. **Policy input mattered most:** latent .745 -> decoded state .783 -> exact state .822 (held-out, seed 7) [M]. The decoded state is a
+   fixed-meaning input; the latent shifts as the encoder trains.
+2. **Late collapse is the policy drifting, not the model failing:** the late model still fits early data; the early model fails on the
+   late policy's data; actor weights grow +40% [M, `collapse_check`].
+3. **Optimiser changes only move the collapse** (Muon earlier and faster, weight decay later) [M]. A trust region stops it: coef 1.0
+   freezes learning (.70), coef 0.1 keeps learning on seed 8 (.885) but freezes on seed 7 (~.65) [M].
+4. **Practice on hard tiles helps** (tile prior: stairs_up .75 -> .90) more than representation add-ons (INTACT head, finer policy
+   heightmap, dropping foot height) [M].
+5. Stones is ~0 for every agent including PPO [M]. Remaining gap to PPO: stairs_up and boxes (-.05 each); we beat PPO on gap [M].
+
+## 5. Open items
+- **Owed evals:** held-out (best + final) and diagnosis of D2A01T and D2A01S7; checkpoints on HF `rayaanoidpr/jpw-runs`, logs copied to
+  `C:\Users\Rayaan\WM\hf_runs\`. Needs a GPU (AMD or a new sandbox). B1's held-out eval was never run (checkpoint on AMD only).
+- **Write-up:** `docs/paper/main.tex` draft; numbers marked `\pending` fill in from the owed evals. Compile with `pdflatex` + `bibtex`
+  (no LaTeX on the laptop).
+- **Deployable policy:** `docs/PLAN_DEPLOY.md` milestones P0-P8; P1 (depth renderer) and P2 (observation plumbing) need no GPU.
+
+## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
+- **AMD** `ssh iisc_amd`, repo `~/jpw_baselines`, venv `~/venvs/jpw` (has `huggingface_hub`, can pull checkpoints from HF itself);
+  1 running job per user, queue waits up to ~9 h, often unreachable. Scripts need LF endings; Triton GEMM off.
+- **molab sandboxes**: ephemeral (every one so far was reclaimed, HTTP 410). Build a fresh repo/venv (`/marimo/jpwN`, `/marimo/veN`;
+  pre-existing `/marimo/jpw*`, `ve*` are broken root-owned leftovers). Max 3 GPU processes. Stagger launches (menagerie clone race).
+  Always run `tools/sync_to_hf.py` beside training (412 clashes between two syncs are harmless).
+- None live as of 2026-12-16.

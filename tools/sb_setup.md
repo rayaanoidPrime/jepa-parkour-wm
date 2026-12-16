@@ -10,4 +10,4 @@ The old hand-upload procedure (sb_up.sh chunks, jax 0.6.2, `/marimo/v`) is obsol
 4. Sandboxes are ephemeral and unreliable (every one so far became unreachable); sync checkpoints and copy result text out regularly. Never commit the URL token.
 5. `tools/sb_up.sh`, `sb_poll.sh`, `sb_watch.py`, `sb_sumr.py` are legacy helpers from the 2026-12-06 sandbox; they hard-code `/marimo/jpw_t` and `/marimo/diag_all.log`.
 
-See `docs/HANDOFF.md` section 4 for all infrastructure traps.
+See `docs/archive/status_log_2026-12-16.md` section 4 (and `docs/STATUS.md` section 6) for all infrastructure traps.
