@@ -164,3 +164,33 @@ The raw logs are in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`; the t
 **R1 diagnosis (training terrain, ckpt_final; full table in `docs/results/raw_4_control_era_2026-12-11_to_13.txt`):** success .677; ENDEDBY tilt .193 belly .143, **70% timeouts**; per tile stairs_down .62 stairs_up .51
 boxes .75 rough .57 slopes/flat ~1.0 stones .00 climb_up .36 climb_down .90 gap .92; model err@1/8/32 = 1.50/1.96/2.18; imagined survival .968 vs real .947
 (well calibrated) but imagined/real reward 2.86 [M].
+
+## 3. Deployable students (phase B, `jpw/student.py`, 2026-12-16)
+
+DAgger from the frozen teacher D2A01 `ckpt_final` (.885 held-out). The student reads a 10-step noisy proprio history (no base
+velocity, no command), goal features from a drifting odometry estimate, and terrain 3 steps old (or none). One seed each,
+3000 iterations, 2048 envs, teacher-execution share 1 -> 0 over the first 1000 iterations; held-out = terrain seeds 1 / 2,
+1024 episodes each. Raw output: `results/raw_5_deployable_2026-12-16.txt`.
+
+| Student (terrain input) | In-run (training terrain, every 250 it) | Held-out best | Held-out final |
+|---|---|---|---|
+| blind (none) | .000 .092 .391 .605 .623 .641 .639 .629 .666 **.672** .658 .658 | .652 / .632 (.642) | .632 / .637 (.634) |
+| noisy 12x8 heightmap | .002 .156 .465 .668 .719 .727 **.758** .727 .721 .752 .742 .758 | .730 / .751 (.740) | .753 / .746 (**.750**) |
+| noisy depth image (87x58) | .000 .252 .510 .658 .691 .736 .717 .744 .736 .730 **.754** .754 | .744 / .743 (**.744**) | .745 / .730 (.737) |
+
+Per tile, held-out final, mean of the two seeds (teacher D2A01 for reference):
+
+| Tile | blind | heightmap | depth | teacher |
+|---|---|---|---|---|
+| stairs_up | .23 | .62 | .58 | .93 |
+| climb_up | .31 | .58 | .69 | .88 |
+| stairs_down | .69 | .80 | .71 | |
+| boxes | .74 | .76 | .81 | .93 |
+| gap | .57 | .83 | .72 | .95 |
+| rough | .73 | .76 | .75 | .97 |
+| flat / slopes | 1.00 / .9-1.0 | 1.00 / 1.0 | 1.00 / 1.0 | 1.00 |
+| stones | 0 | 0 | 0 | .05 |
+
+Reading: terrain perception adds ~10 points over blind (.64 -> .74-.75); depth matches the noisy heightmap (the depth pipeline
+loses nothing against the elevation-map route). All students plateau ~14 points below the teacher, already by iteration
+~1500: the gap is the imitation recipe (or what the noisy inputs leave unobservable), not training length.

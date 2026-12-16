@@ -1,0 +1,43 @@
+
+=== Deployable students by DAgger (jpw/student.py, commit 4427d8b), sb-44ea, 2026-12-16. Teacher D2A01 ckpt_final; 3000 it, 2048 envs, beta 1->0 over 1000 it; held-out 1024 episodes per seed ===
+== student_dagger_none_seed0 ckpt_best terrain_seed 1
+EVAL goal_success_rate=0.6523 episodes=1024
+TYPES  stairs_down=0.61  stairs_up=0.39  boxes=0.76  rough=0.71  slope_down=1.00  slope_up=0.94  flat=1.00  stones=0.00  climb_up=0.32  climb_down=0.69  gap=0.69
+== student_dagger_none_seed0 ckpt_best terrain_seed 2
+EVAL goal_success_rate=0.6318 episodes=1024
+TYPES  stairs_down=0.65  stairs_up=0.29  boxes=0.70  rough=0.71  slope_down=0.99  slope_up=0.93  flat=1.00  stones=0.01  climb_up=0.26  climb_down=0.65  gap=0.67
+== student_dagger_none_seed0 ckpt_final terrain_seed 1
+EVAL goal_success_rate=0.6318 episodes=1024
+TYPES  stairs_down=0.65  stairs_up=0.23  boxes=0.76  rough=0.72  slope_down=1.00  slope_up=0.92  flat=1.00  stones=0.00  climb_up=0.30  climb_down=0.74  gap=0.56
+== student_dagger_none_seed0 ckpt_final terrain_seed 2
+EVAL goal_success_rate=0.6367 episodes=1024
+TYPES  stairs_down=0.72  stairs_up=0.23  boxes=0.71  rough=0.74  slope_down=0.99  slope_up=0.91  flat=1.00  stones=0.00  climb_up=0.31  climb_down=0.74  gap=0.58
+it=249 success=0.000 it=499 success=0.092 it=749 success=0.391 it=999 success=0.605 it=1249 success=0.623 it=1499 success=0.641 it=1749 success=0.639 it=1999 success=0.629 it=2249 success=0.666 it=2499 success=0.672 it=2749 success=0.658 it=2999 success=0.658 
+== student_dagger_hmap_seed0 ckpt_best terrain_seed 1
+EVAL goal_success_rate=0.7295 episodes=1024
+TYPES  stairs_down=0.78  stairs_up=0.48  boxes=0.74  rough=0.76  slope_down=1.00  slope_up=0.99  flat=1.00  stones=0.00  climb_up=0.56  climb_down=0.91  gap=0.76
+== student_dagger_hmap_seed0 ckpt_best terrain_seed 2
+EVAL goal_success_rate=0.7510 episodes=1024
+TYPES  stairs_down=0.83  stairs_up=0.54  boxes=0.84  rough=0.72  slope_down=0.99  slope_up=0.97  flat=1.00  stones=0.00  climb_up=0.62  climb_down=0.96  gap=0.80
+== student_dagger_hmap_seed0 ckpt_final terrain_seed 1
+EVAL goal_success_rate=0.7529 episodes=1024
+TYPES  stairs_down=0.77  stairs_up=0.61  boxes=0.78  rough=0.76  slope_down=1.00  slope_up=1.00  flat=1.00  stones=0.00  climb_up=0.59  climb_down=0.88  gap=0.85
+== student_dagger_hmap_seed0 ckpt_final terrain_seed 2
+EVAL goal_success_rate=0.7461 episodes=1024
+TYPES  stairs_down=0.83  stairs_up=0.63  boxes=0.74  rough=0.75  slope_down=0.99  slope_up=1.00  flat=1.00  stones=0.01  climb_up=0.56  climb_down=0.87  gap=0.80
+it=249 success=0.002 it=499 success=0.156 it=749 success=0.465 it=999 success=0.668 it=1249 success=0.719 it=1499 success=0.727 it=1749 success=0.758 it=1999 success=0.727 it=2249 success=0.721 it=2499 success=0.752 it=2749 success=0.742 it=2999 success=0.758 
+== student_dagger_depth_seed0 ckpt_best terrain_seed 1
+EVAL goal_success_rate=0.7441 episodes=1024
+TYPES  stairs_down=0.79  stairs_up=0.56  boxes=0.82  rough=0.75  slope_down=1.00  slope_up=1.00  flat=1.00  stones=0.00  climb_up=0.60  climb_down=0.87  gap=0.75
+== student_dagger_depth_seed0 ckpt_best terrain_seed 2
+EVAL goal_success_rate=0.7432 episodes=1024
+TYPES  stairs_down=0.82  stairs_up=0.53  boxes=0.76  rough=0.76  slope_down=1.00  slope_up=1.00  flat=1.00  stones=0.01  climb_up=0.65  climb_down=0.87  gap=0.74
+== student_dagger_depth_seed0 ckpt_final terrain_seed 1
+EVAL goal_success_rate=0.7451 episodes=1024
+TYPES  stairs_down=0.71  stairs_up=0.59  boxes=0.85  rough=0.76  slope_down=1.00  slope_up=0.98  flat=1.00  stones=0.00  climb_up=0.68  climb_down=0.86  gap=0.73
+== student_dagger_depth_seed0 ckpt_final terrain_seed 2
+EVAL goal_success_rate=0.7295 episodes=1024
+TYPES  stairs_down=0.71  stairs_up=0.57  boxes=0.76  rough=0.74  slope_down=1.00  slope_up=1.00  flat=1.00  stones=0.00  climb_up=0.69  climb_down=0.81  gap=0.70
+it=249 success=0.000 it=499 success=0.252 it=749 success=0.510 it=999 success=0.658 it=1249 success=0.691 it=1499 success=0.736 it=1749 success=0.717 it=1999 success=0.744 it=2249 success=0.736 it=2499 success=0.730 it=2749 success=0.754 it=2999 success=0.754 
+
+ 

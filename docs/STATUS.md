@@ -61,7 +61,8 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
   (no LaTeX on the laptop).
 - **Deployable policy:** `docs/PLAN_DEPLOY.md` milestones P0-P8. Done 2026-12-16: P1 renderer (`jpw/depth.py`, MuJoCo Warp, runs inside
   jitted scans), P2 plumbing and the DAgger student for P3/P4 (`jpw/student.py`, `--terrain depth|hmap|none`; depth needs `.[depth]` and
-  an NVIDIA GPU). Smoke runs only so far (hmap .609 held-in after ~2 min). Next: the P3/P4 runs (ask first), then P5 (imagination).
+  an NVIDIA GPU). P3/P4 done: blind .642, noisy heightmap .750, depth .744 held-out (RESULTS section 3). Next: P6 (PPO teacher -> same
+  depth student) and P5 (student trained through imagination; design in the 12-16 chat: frozen teacher/world model/critic first).
 
 ## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
 - **AMD** `ssh iisc_amd`, repo `~/jpw_baselines`, venv `~/venvs/jpw` (has `huggingface_hub`, can pull checkpoints from HF itself);
