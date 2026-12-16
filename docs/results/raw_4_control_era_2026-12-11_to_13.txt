@@ -455,3 +455,10 @@ ckpt_best it=1500 seed2 0.7754 stairs_down=0.75 stairs_up=0.57 boxes=0.90 rough=
 ckpt_final it=5999 seed1 0.2578 ; seed2 0.2568 (stairs_up 0.00, boxes .06, rough .04-.08)
 diag best  it=1500 mean=0.767 tilt=0.105 imag/real=1.02 survival 0.985/0.971
 diag final it=5999 mean=0.260 tilt=0.649 imag/real=9.22 survival 0.943/0.600
+
+=== D2A01S7 jepa_ladder_D2A01_decodedonly_anchor01_12k_seed7 (sb-b301, commit 0c9423c; ac.anchor_coef=0.1 seed 7 12k), finished; sandbox reclaimed before evals
+in-run: .181 .604 .643 .619 .727 .748 .676 .655 .662 .672 .660 .717 .658 .668 .679 .638 .649 .677 .630 .657 .640 .654 .600
+last log anchor_dist=0.07553
+=== D2A01T jepa_ladder_D2A01T_decodedonly_anchor01_tileboost_12k_seed8 (sb-b301, commit 0c9423c; anchor 0.1 + type_boost, seed 8 12k), finished; sandbox reclaimed before evals
+in-run: .198 .610 .636 .732 .783 .807 .811 .808 .801 .831 .831 .825 .824 .863 .849 .832 .823 .844 .831 .843 .856 .848 .854
+last log anchor_dist=0.06656
