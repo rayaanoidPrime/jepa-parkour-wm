@@ -480,3 +480,8 @@ seed 1: goal_success_rate=0.5986  stairs_down=0.45 stairs_up=0.02 boxes=0.50 rou
 seed 2: goal_success_rate=0.6104  stairs_down=0.55 stairs_up=0.03 boxes=0.40 rough=0.53 slope_down=0.98 slope_up=0.91 flat=1.00 stones=0.00 climb_up=0.48 climb_down=0.90 gap=0.88
 diag best : EVAL mean=0.752; ENDEDBY tilt=0.106 belly=0.169; MODEL err@1=1.402 err@8=2.018 err@32=2.380; IMAGINE imag/real=1.08 survival imagined=0.963 real=0.932
 diag final: EVAL mean=0.597; ENDEDBY tilt=0.241 belly=0.218; MODEL err@1=1.291 err@8=1.884 err@32=2.123; IMAGINE imag/real=1.27 survival imagined=0.951 real=0.853
+
+=== D2A01 ckpt_final under MuJoCo 4.1.0 (+ mujoco-mjx 4.1.0, playground 0.0.5, mujoco-warp 4.1.0, warp-lang 1.18.0), sb-44ea /marimo/ve10, 2026-12-16 ===
+seed 1: goal_success_rate=0.876  stairs_down=0.97 stairs_up=0.90 boxes=0.95 rough=0.95 slopes/flat=1.00 stones=0.03 climb_up=0.82 climb_down=1.00 gap=0.95
+seed 2: goal_success_rate=0.8809 stairs_down=0.94 stairs_up=0.91 boxes=0.97 rough=0.91 slopes/flat=1.00 stones=0.06 climb_up=0.89 climb_down=0.99 gap=0.97
+(mujoco 3.3.7 reference: .888 / .882)

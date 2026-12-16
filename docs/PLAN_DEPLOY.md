@@ -111,9 +111,12 @@ Depth as SVM (section 2). Proprio: Playground's existing sensor noise on the 48-
   actor update, ~0.3-0.45 s per iteration at 8 updates, vs ~1.35 s per iteration now) [I, from these timings].
 - **Zero-copy to JAX** works (`wp.to_jax`).
 - **Open issues before using it in training:**
-  1. **Version conflict:** our simulator pins mujoco 3.3.7 / mujoco-mjx 3.3.7 / playground 0.0.5; the renderer needs mujoco 4.1.
-     One Python process cannot hold both. Either upgrade the simulator stack to 4.1 (then re-check that the D2A01 checkpoint still
-     scores ~.885, i.e. the physics did not change) or run the renderer in a separate process (awkward).
+  1. **Version conflict: RESOLVED (2026-12-16).** mujoco 4.1.0 + mujoco-mjx 4.1.0 + **playground 0.0.5** (playground 1.1.0 removed
+     `mujoco_playground._src.mjx_env`, which `jpw/tgi_env.py` imports) + mujoco-warp 4.1.0 + warp-lang 1.18.0 install together
+     (extra `.[depth]` in `pyproject.toml`). In that environment D2A01 `ckpt_final` scores **.876 / .881 (mean .878) held-out**
+     vs .888 / .882 (.885) under mujoco 3.3.7: within eval noise (+-2-3 points), per tile similar (stairs_up .90/.91 vs .93/.93,
+     climb_up .82/.89 vs .89/.88). The renderer check passes unchanged in the same environment (< 0.3 mm, 3.1 ms per 2048).
+     So the simulator can move to 4.1 for the depth phase; the AMD cluster stays on 3.3.7 (no Warp there).
   2. **Not inside `jax.jit`/`vmap(scan)`:** MuJoCo's docs say the renderer does not compose with `jax.vmap(jax.lax.scan)`; our
      collection and imagination are jitted scans. The render calls would have to sit between jitted chunks (host loop over the
      32 imagination steps), or go through mujoco_warp's JAX bindings (untested).
