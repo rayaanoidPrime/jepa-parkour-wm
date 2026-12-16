@@ -64,6 +64,105 @@ def _rms(x):
     return jnp.sqrt(jnp.mean(x * x) + 1e-12)
 
 
+
+class Imagination:
+    """The student driving the frozen teacher's world model (used by `train` and by tools/student_imag_check.py).
+
+    rollout(params, b, keys, delta, policy="student", actions=None, clean=False) from a batch of start states `b` (replay
+    layout: obs, hmap, aux, hist, frames [B, L+1, ...], odo). policy: "student" (its action + imag_std noise), "teacher" (the
+    teacher's deterministic action at the imagined state) or "given" (`actions` [H, B, A], open loop). clean: no proprio or
+    terrain noise. Returns per-step teacher inputs (critic), rewards, continues, the student's inputs, the student's action
+    (noisy, the one executed when policy == "student"), the teacher's action, the student's deterministic action, and the
+    imagined pose."""
+
+    def __init__(self, agent, ts, net, scfg, sens, imag_std, prop_noise):
+        self.agent, self.ts, self.net, self.scfg, self.sens = agent, ts, net, scfg, sens
+        self.imag_std, self.prop_noise = imag_std, prop_noise
+        a_cfg = agent.cfg.ac
+        self.a_cfg = a_cfg
+        self.t_actor = ts.actor_ema if a_cfg.ema > 0 else ts.actor
+        self.prop_sd = jnp.asarray(np.concatenate([go1_state.SD[go1_state.OFFS[i]:go1_state.OFFS[i + 1]]
+                                                   for i in (1, 3, 4, 5)]))   # gyro, gravity, jpos, jvel scales
+
+    def terrain_at(self, pos, yaw, g_b, key, clean=False):
+        scfg, hm_fn = self.scfg, self.agent.hm_fn
+        if scfg.terrain == "depth":
+            from jpw.depth import depth_noise, quat_from_yaw_gravity
+            d = self.sens.cam(pos, quat_from_yaw_gravity(yaw, g_b))
+            if clean:
+                return d
+            return depth_noise(d, key, scfg.max_range, pix_std=scfg.depth_pix_std, offset_std=scfg.depth_offset_std,
+                               hole_p=scfg.depth_hole_p)
+        if scfg.terrain == "hmap":
+            h = hm_fn(pos, yaw)
+            if clean:
+                return h
+            k1, k2 = jax.random.split(key)
+            h = h + scfg.hmap_cell_std * jax.random.normal(k1, h.shape)
+            return jnp.where(jax.random.uniform(k2, h.shape) < scfg.hmap_drop_p, 0.0, h)
+        return jnp.zeros((pos.shape[0], 1, 1))
+
+    def rollout(self, params, b, keys, delta, policy="student", actions=None, clean=False):
+        agent, ts, net, a_cfg = self.agent, self.ts, self.net, self.a_cfg
+        gr, hm_fn, dt = agent.task, agent.hm_fn, agent.task.dt
+        obs0, aux0 = b["obs"], b["aux"]
+        nb = obs0.shape[0]
+        z0 = sg(agent.encode(ts.wm, obs0, b["hmap"]))
+        s0 = go1_state.split(go1_state.phys_targets(obs0[..., :go1_state.OBS_DIM], aux0))
+        pos0, yaw0 = aux0[:, :3], gt.yaw_from_quat(aux0[:, 3:7])
+        gxy, gyaw, tl0 = gt.goal_from_features(pos0, yaw0, obs0[..., go1_state.GOAL])
+        odo = b["odo"]
+        std = 0.0 if clean else self.imag_std
+        if actions is None:
+            actions = jnp.zeros_like(delta)
+
+        def t_in(z, a_prev, pc, pos, yaw, tl):
+            e = jnp.concatenate([gt.goal_features(pos, yaw, gxy, gyaw, tl), hm_fn(pos, yaw).reshape(nb, -1)], -1)
+            return jnp.concatenate([agent.pol_input(ts.wm, z, a_prev, pc), e], -1)
+
+        def body(carry, xs):
+            k, d, a_given = xs
+            k_a, k_t, k_p = jax.random.split(k, 3)
+            z, a_prev, pos, yaw, g_prev, jp_prev, tl, pc, hist, frames = carry
+            zin = t_in(z, a_prev, pc, pos, yaw, tl)
+            a_t = sg(jnp.tanh(agent.actor.apply(self.t_actor, zin)[0]))
+            goal = gt.goal_features(pos.at[:, :2].add(odo[:, :2]), yaw + odo[:, 2], gxy, gyaw, tl)
+            inp = (hist, goal, frames[0])
+            a_det = net.apply(params, *inp)
+            a_s = sg(jnp.clip(a_det + std * jax.random.normal(k_a, a_t.shape), -1, 1))
+            base = {"student": a_s, "teacher": a_t, "given": a_given}[policy]
+            a = base + d
+            if a_cfg.cot_clip > 0:
+                a = clip_cot(a, a_cfg.cot_clip)
+            tf = hm_fn(pos, yaw).reshape(nb, -1)
+            z1 = agent.wm.apply(ts.wm, z, a, tf, method=WorldModel.step)
+            c_prob = jax.nn.sigmoid(agent.wm.apply(ts.wm, z, a, method=WorldModel.contact_logit))
+            p1 = go1_state.split(agent.decode_phys(ts.wm, z1))
+            nxt = {"g": p1["gravity"], "jpos": p1["jpos"], "linvel": p1["linvel"], "gyro": p1["gyro"],
+                   "feet_vel": p1["feet_vel"]}
+            pos1, yaw1 = gt.pose_step(pos, yaw, nxt["linvel"], nxt["g"], nxt["gyro"], dt)
+            tl1 = tl - dt
+            r, d_, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob)
+            prop = jnp.concatenate([p1["gyro"], p1["gravity"], p1["jpos"], p1["jvel"]], -1)
+            if not clean:
+                prop = prop + self.prop_noise * self.prop_sd * jax.random.normal(k_p, prop.shape)
+            prop = jnp.concatenate([prop, a], -1)
+            hist1 = jnp.concatenate([hist[:, 1:], prop[:, None]], 1)
+            fr = self.terrain_at(sg(pos1), sg(yaw1), sg(nxt["g"]), k_t, clean)
+            frames1 = jnp.concatenate([frames[1:], fr[None].astype(frames.dtype)], 0)
+            carry1 = (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1, sg(c_prob), hist1, frames1)
+            return carry1, (zin, r, 1.0 - d_, jax.tree_util.tree_map(sg, inp), a_s, a_t, sg(a_det), sg(pos1), sg(yaw1),
+                            sg(fr))
+
+        carry0 = (z0, obs0[..., LAST_ACT_PRIV],
+                  pos0, yaw0, s0["gravity"], s0["jpos"], tl0, obs0[..., go1_state.CONTACT],
+                  b["hist"].astype(jnp.float32), jnp.moveaxis(b["frames"].astype(jnp.float32), 1, 0))
+        carry, (zins, rs, cs, inps, a_ss, a_ts, a_dets, poss, yaws, frs) = jax.lax.scan(body, carry0, (keys, delta, actions))
+        z_l, a_l, pos_l, yaw_l, _, _, tl_l, pc_l = carry[:8]
+        return {"zins": zins, "zin_last": t_in(z_l, a_l, pc_l, pos_l, yaw_l, tl_l), "rs": rs, "cs": cs, "inps": inps,
+                "a_s": a_ss, "a_t": a_ts, "a_det": a_dets, "pos": poss, "yaw": yaws, "frame_new": frs}
+
+
 def train(icfg: ImagCfg, init_path: str, run_dir: str, log=print):
     scfg, params, blob = load(init_path)
     teacher_path = blob["teacher"]
@@ -80,11 +179,7 @@ def train(icfg: ImagCfg, init_path: str, run_dir: str, log=print):
     agent.bind(env.unwrapped)
     sens = Sensors(scfg, env, float(env.unwrapped.dt))
     net = StudentNet(scfg, spec.act_dim)
-    t_actor = ts.actor_ema if a_cfg.ema > 0 else ts.actor
-    gr, hm_fn, dt = agent.task, agent.hm_fn, agent.task.dt
     L = scfg.latency
-    prop_sd = jnp.asarray(np.concatenate([go1_state.SD[go1_state.OFFS[i]:go1_state.OFFS[i + 1]]
-                                          for i in (1, 3, 4, 5)]))           # gyro, gravity, jpos, jvel scales
 
     key = jax.random.PRNGKey(icfg.seed)
     key, k_env = jax.random.split(key)
@@ -125,70 +220,11 @@ def train(icfg: ImagCfg, init_path: str, run_dir: str, log=print):
         idx = (ptr + jnp.arange(chunk["act"].shape[0])) % cap
         return jax.tree_util.tree_map(lambda b, c: b.at[idx].set(c.astype(b.dtype)), buf, chunk)
 
-    # ------------------------------------------------------------------ imagination with the student acting
-    def terrain_at(pos, yaw, g_b, key):
-        if scfg.terrain == "depth":
-            from jpw.depth import depth_noise, quat_from_yaw_gravity
-            d = sens.cam(pos, quat_from_yaw_gravity(yaw, g_b))
-            return depth_noise(d, key, scfg.max_range, pix_std=scfg.depth_pix_std, offset_std=scfg.depth_offset_std,
-                               hole_p=scfg.depth_hole_p)
-        if scfg.terrain == "hmap":
-            k1, k2 = jax.random.split(key)
-            h = hm_fn(pos, yaw)
-            h = h + scfg.hmap_cell_std * jax.random.normal(k1, h.shape)
-            return jnp.where(jax.random.uniform(k2, h.shape) < scfg.hmap_drop_p, 0.0, h)
-        return jnp.zeros((pos.shape[0], 1, 1))
+    imag = Imagination(agent, ts, net, scfg, sens, icfg.imag_std, icfg.prop_noise)
 
     def rollout(params, b, keys, delta):
-        obs0, aux0 = b["obs"], b["aux"]
-        nb = obs0.shape[0]
-        z0 = sg(agent.encode(ts.wm, obs0, b["hmap"]))
-        s0 = go1_state.split(go1_state.phys_targets(obs0[..., :go1_state.OBS_DIM], aux0))
-        pos0, yaw0 = aux0[:, :3], gt.yaw_from_quat(aux0[:, 3:7])
-        gxy, gyaw, tl0 = gt.goal_from_features(pos0, yaw0, obs0[..., go1_state.GOAL])
-        odo = b["odo"]
-
-        def t_in(z, a_prev, pc, pos, yaw, tl):
-            e = jnp.concatenate([gt.goal_features(pos, yaw, gxy, gyaw, tl), hm_fn(pos, yaw).reshape(nb, -1)], -1)
-            return jnp.concatenate([agent.pol_input(ts.wm, z, a_prev, pc), e], -1)
-
-        def body(carry, xs):
-            k, d = xs
-            k_a, k_t, k_p = jax.random.split(k, 3)
-            z, a_prev, pos, yaw, g_prev, jp_prev, tl, pc, hist, frames = carry
-            zin = t_in(z, a_prev, pc, pos, yaw, tl)
-            a_t = sg(jnp.tanh(agent.actor.apply(t_actor, zin)[0]))
-            goal = gt.goal_features(pos.at[:, :2].add(odo[:, :2]), yaw + odo[:, 2], gxy, gyaw, tl)
-            inp = (hist, goal, frames[0])
-            a_s = sg(jnp.clip(net.apply(params, *inp) + icfg.imag_std * jax.random.normal(k_a, a_t.shape), -1, 1))
-            a = a_s + d
-            if a_cfg.cot_clip > 0:
-                a = clip_cot(a, a_cfg.cot_clip)
-            tf = hm_fn(pos, yaw).reshape(nb, -1)
-            z1 = agent.wm.apply(ts.wm, z, a, tf, method=WorldModel.step)
-            c_prob = jax.nn.sigmoid(agent.wm.apply(ts.wm, z, a, method=WorldModel.contact_logit))
-            p1 = go1_state.split(agent.decode_phys(ts.wm, z1))
-            nxt = {"g": p1["gravity"], "jpos": p1["jpos"], "linvel": p1["linvel"], "gyro": p1["gyro"],
-                   "feet_vel": p1["feet_vel"]}
-            pos1, yaw1 = gt.pose_step(pos, yaw, nxt["linvel"], nxt["g"], nxt["gyro"], dt)
-            tl1 = tl - dt
-            r, d_, _ = gr.reward({"g": g_prev, "jpos": jp_prev}, nxt, pos1, yaw1, gxy, gyaw, tl1, a, a_prev, c_prob)
-            prop = jnp.concatenate([p1["gyro"], p1["gravity"], p1["jpos"], p1["jvel"]], -1)
-            prop = prop + icfg.prop_noise * prop_sd * jax.random.normal(k_p, prop.shape)
-            prop = jnp.concatenate([prop, a], -1)
-            hist1 = jnp.concatenate([hist[:, 1:], prop[:, None]], 1)
-            fr = terrain_at(sg(pos1), sg(yaw1), sg(nxt["g"]), k_t)
-            frames1 = jnp.concatenate([frames[1:], fr[None].astype(frames.dtype)], 0)
-            carry1 = (z1, a, pos1, yaw1, nxt["g"], nxt["jpos"], tl1, sg(c_prob), hist1, frames1)
-            return carry1, (zin, r, 1.0 - d_, jax.tree_util.tree_map(sg, inp), a_s, a_t)
-
-        carry0 = (z0, obs0[..., LAST_ACT_PRIV],
-                  pos0, yaw0, s0["gravity"], s0["jpos"], tl0, obs0[..., go1_state.CONTACT],
-                  b["hist"].astype(jnp.float32), jnp.moveaxis(b["frames"].astype(jnp.float32), 1, 0))
-        carry, (zins, rs, cs, inps, a_ss, a_ts) = jax.lax.scan(body, carry0, (keys, delta))
-        z_l, a_l, pos_l, yaw_l, _, _, tl_l, pc_l = carry[:8]
-        zin_last = t_in(z_l, a_l, pc_l, pos_l, yaw_l, tl_l)
-        return zins, zin_last, rs, cs, inps, a_ss, a_ts
+        o = imag.rollout(params, b, keys, delta)
+        return o["zins"], o["zin_last"], o["rs"], o["cs"], o["inps"], o["a_s"], o["a_t"]
 
     def objective(delta, params, b, keys):
         zins, zin_last, rs, cs, inps, a_ss, a_ts = rollout(params, b, keys, delta)
