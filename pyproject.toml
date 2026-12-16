@@ -16,9 +16,13 @@ rocm60 = ["jax==0.5.0", "jaxlib==0.5.0", "jax-rocm60-plugin==0.5.0", "jax-rocm60
 sim = ["mujoco==3.3.7", "mujoco-mjx==3.3.7", "playground==0.0.5"]
 # Simulator + MuJoCo Warp depth renderer in one process (NVIDIA only; tested 2026-12-16, docs/PLAN_DEPLOY.md 3.7).
 # Use instead of `sim`, not with it.
-depth = ["mujoco==4.1.0", "mujoco-mjx==4.1.0", "playground==0.0.5", "mujoco-warp==4.1.0", "warp-lang==1.18.0"]
+depth = ["mujoco==4.1.0; python_version >= '3.11'", "mujoco-mjx==4.1.0; python_version >= '3.11'", "playground==0.0.5", "mujoco-warp==4.1.0; python_version >= '3.11'", "warp-lang==1.18.0"]
 track = ["wandb"]
 test = ["pytest"]
 
 [tool.setuptools.packages.find]
 include = ["jpw*"]
+
+[tool.uv]
+# sim pins mujoco 3.3.7 (the AMD/training stack), depth pins mujoco 4.1 (MuJoCo Warp renderer): install one or the other
+conflicts = [[{ extra = "sim" }, { extra = "depth" }]]
