@@ -202,7 +202,23 @@ D2A01-teacher students do well (.71-.79): the two teachers' students fail on opp
 **P5 (first configuration) does not help: .711 held-out at its best checkpoint vs .750 for the DAgger student it started from.**
 Its in-run evals wander between .68 and .76 with no trend, while the imagined reward per step rises from .04 to .15-.29 and real
 success under the same noise stays flat (.42-.46): the student is likely exploiting the frozen world model / teacher critic on
-its own (out-of-distribution) states, or learning from imagined inputs that differ from the real ones. Untested.
+its own (out-of-distribution) states, or learning from imagined inputs that differ from the real ones.
+
+**Diagnostic (`tools/student_imag_check.py`, 512 real mid-episode states, 32 steps) rules out exploitation and points at the inputs:**
+
+| Imagined step | 1 | 4 | 8 | 16 | 31 |
+|---|---|---|---|---|---|
+| pose drift (m / rad) | .002 / .008 | .008 / .025 | .017 / .048 | .043 / .081 | .109 / .136 |
+| newest proprio error (x real spread: gyro, gravity, jpos, jvel) | .16 .20 .14 .32 | .29 .23 .23 .37 | .33 .33 .27 .41 | .39 .46 .29 .42 | .42 .57 .35 .43 |
+| depth frame error (m, mean abs, imagined vs true pose) | .031 | .068 | .139 | .231 | .258 |
+| student action change, imagined vs real inputs (rms; action spread .417) | .085 | .150 | .162 | .190 | .225 |
+
+Closed loop, reward per step imagined vs real: **student .033 below zero vs .016 real (pessimistic, not exploited)**; teacher
+.067 vs .029 (2.4x optimistic, the known teacher optimism). With the real actions replayed open loop the imagined reward is close
+(.025 vs .016). So the frozen model is not being exploited: the student's inputs in imagination drift from what it would see
+(the depth view is ~14 cm off by step 8, mostly from yaw/tilt errors at 3 m range), its actions on them drift by ~40-55% of the
+action spread, and in closed loop it then behaves worse in imagination than in reality. The PODS targets are therefore computed
+for states and inputs the student does not meet in reality.
 
 Reading: terrain perception adds ~10 points over blind (.64 -> .74-.75); depth matches the noisy heightmap (the depth pipeline
 loses nothing against the elevation-map route). All students plateau ~14 points below the teacher, already by iteration

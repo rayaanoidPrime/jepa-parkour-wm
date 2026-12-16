@@ -93,3 +93,17 @@ TYPES  stairs_down=0.67  stairs_up=0.51  boxes=0.72  rough=0.67  slope_down=0.92
 == student_imag_depth_seed0 ckpt_final terrain_seed 2
 EVAL goal_success_rate=0.6992 episodes=1024
 TYPES  stairs_down=0.75  stairs_up=0.48  boxes=0.71  rough=0.70  slope_down=0.95  slope_up=0.97  flat=1.00  stones=0.00  climb_up=0.64  climb_down=0.72  gap=0.73
+
+=== tools/student_imag_check.py on student_dagger_depth_seed0 ckpt_final (mahamathi A6000, commit 773bd17): 512 mid-episode states, K=32 ===
+A. open loop, same actions, 512 states, 32 steps (masked after real episode ends)
+step  xy_drift_m  yaw_err_rad  gyro_err/spread  gravity_err/spread  jpos_err/spread  jvel_err/spread  goal_err  terrain_mae  student_act_rms
+   1       0.002        0.008            0.16            0.20            0.14            0.32     0.008        0.031            0.085
+   4       0.008        0.025            0.29            0.23            0.23            0.37     0.023        0.068            0.150
+   8       0.017        0.048            0.33            0.33            0.27            0.41     0.040        0.139            0.162
+  16       0.043        0.081            0.39            0.46            0.29            0.42     0.061        0.231            0.190
+  31       0.109        0.136            0.42            0.57            0.35            0.43     0.102        0.258            0.225
+reference: student action spread over states (rms) 0.417; real reward per step 0.016, imagined (same actions) 0.025
+
+B. closed loop over 32 steps: reward per step (alive-masked), imagined vs real
+student  real 0.016  imagined -0.033  ratio -2.04  real survival 0.873  imagined continue 0.941
+teacher  real 0.029  imagined 0.067  ratio 2.36  real survival 0.902  imagined continue 0.961
