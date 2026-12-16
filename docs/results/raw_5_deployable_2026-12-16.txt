@@ -72,3 +72,24 @@ EVAL goal_success_rate=0.7422 episodes=1024
 TYPES  stairs_down=0.77  stairs_up=0.53  boxes=0.77  rough=0.85  slope_down=0.97  slope_up=0.98  flat=1.00  stones=0.01  climb_up=0.60  climb_down=0.92  gap=0.71
 it=249 success=0.002 it=499 success=0.094 it=749 success=0.537 it=999 success=0.648 it=1249 success=0.727 it=1499 success=0.719 it=1749 success=0.746 it=1999 success=0.730 it=2249 success=0.746 it=2499 success=0.740 it=2749 success=0.770 it=2999 success=0.766 
 it=0 align=0.2964 dagger=0.2120 g_rms=0.0000 imag_cont=0.9998 imag_ret=22.7282 imag_rew=0.0417 loss=0.3779 pods=0.1363 train_success=0.000 episodes=0 t=83s
+
+=== P5 student_imag_depth_seed0 (mahamathi job 87403, init = student_dagger_depth_seed0 ckpt_final, defaults of jpw/student_imag.py ImagCfg) ===
+it=249 success=0.727 it=499 success=0.725 it=749 success=0.756 it=999 success=0.682 it=1249 success=0.750 it=1499 success=0.721 it=1749 success=0.754 it=1999 success=0.703 
+it=0 align=0.2964 dagger=0.2120 g_rms=0.0000 imag_cont=0.9998 imag_ret=22.7282 imag_rew=0.0417 loss=0.3779 pods=0.1363 train_success=0.000 episodes=0 t=83s
+it=250 align=0.4680 dagger=0.5529 g_rms=0.0000 imag_cont=0.9811 imag_ret=59.2773 imag_rew=0.1554 loss=0.7268 pods=0.1271 train_success=0.419 episodes=900 t=351s
+it=500 align=0.4229 dagger=0.5305 g_rms=0.0000 imag_cont=0.9800 imag_ret=70.3192 imag_rew=0.2798 loss=0.6984 pods=0.1256 train_success=0.446 episodes=878 t=540s
+it=1000 align=0.4511 dagger=0.5634 g_rms=0.0000 imag_cont=0.9794 imag_ret=64.2040 imag_rew=0.1989 loss=0.7350 pods=0.1265 train_success=0.443 episodes=880 t=917s
+it=1500 align=0.4546 dagger=0.5665 g_rms=0.0000 imag_cont=0.9814 imag_ret=70.5289 imag_rew=0.2882 loss=0.7377 pods=0.1258 train_success=0.448 episodes=895 t=1296s
+it=1975 align=0.4356 dagger=0.5557 g_rms=0.0000 imag_cont=0.9726 imag_ret=67.1149 imag_rew=0.1731 loss=0.7251 pods=0.1258 train_success=0.464 episodes=873 t=1557s
+== student_imag_depth_seed0 ckpt_best terrain_seed 1
+EVAL goal_success_rate=0.7109 episodes=1024
+TYPES  stairs_down=0.72  stairs_up=0.48  boxes=0.77  rough=0.73  slope_down=0.97  slope_up=0.97  flat=1.00  stones=0.00  climb_up=0.60  climb_down=0.83  gap=0.70
+== student_imag_depth_seed0 ckpt_best terrain_seed 2
+EVAL goal_success_rate=0.7109 episodes=1024
+TYPES  stairs_down=0.72  stairs_up=0.46  boxes=0.75  rough=0.73  slope_down=0.98  slope_up=0.96  flat=1.00  stones=0.01  climb_up=0.62  climb_down=0.83  gap=0.73
+== student_imag_depth_seed0 ckpt_final terrain_seed 1
+EVAL goal_success_rate=0.6914 episodes=1024
+TYPES  stairs_down=0.67  stairs_up=0.51  boxes=0.72  rough=0.67  slope_down=0.92  slope_up=0.98  flat=1.00  stones=0.00  climb_up=0.65  climb_down=0.71  gap=0.74
+== student_imag_depth_seed0 ckpt_final terrain_seed 2
+EVAL goal_success_rate=0.6992 episodes=1024
+TYPES  stairs_down=0.75  stairs_up=0.48  boxes=0.71  rough=0.70  slope_down=0.95  slope_up=0.97  flat=1.00  stones=0.00  climb_up=0.64  climb_down=0.72  gap=0.73

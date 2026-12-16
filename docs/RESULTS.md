@@ -179,6 +179,7 @@ velocity, no command), goal features from a drifting odometry estimate, and terr
 | noisy depth image (87x58) | .000 .252 .510 .658 .691 .736 .717 .744 .736 .730 **.754** .754 | .744 / .743 (**.744**) | .745 / .730 (.737) |
 | noisy depth image, rerun on mahamathi (same seed, other GPU) | .002 .094 .537 .648 .727 .719 .746 .730 .746 .740 **.770** .766 | .757 / .741 (.749) | .757 / .742 (**.750**) |
 | **P6: noisy depth image, PPO teacher** (.897) | .271 .623 .775 .801 .820 .820 .822 .826 .824 .830 **.834** .830 | .816 / .829 (**.823**) | .818 / .818 (.818) |
+| **P5: depth student through imagination** (from the rerun above; frozen D2A01 world model, critic, teacher) | .727 .725 **.756** .682 .750 .721 .754 .703 (every 250 of 2000 it) | .711 / .711 (.711) | .691 / .699 (.695) |
 
 Per tile, held-out final, mean of the two seeds (teacher D2A01 for reference):
 
@@ -198,6 +199,10 @@ stones .01. The PPO teacher is far easier to imitate from the student's inputs: 
 with D2A01, and the PPO-teacher student reaches .82 by iteration 1250. Its only weak tile is gap (PPO itself .87), where the
 D2A01-teacher students do well (.71-.79): the two teachers' students fail on opposite tiles.
 **The deployable bar is .82 (P6); the D2A01-teacher depth student is ~7 points under it.**
+**P5 (first configuration) does not help: .711 held-out at its best checkpoint vs .750 for the DAgger student it started from.**
+Its in-run evals wander between .68 and .76 with no trend, while the imagined reward per step rises from .04 to .15-.29 and real
+success under the same noise stays flat (.42-.46): the student is likely exploiting the frozen world model / teacher critic on
+its own (out-of-distribution) states, or learning from imagined inputs that differ from the real ones. Untested.
 
 Reading: terrain perception adds ~10 points over blind (.64 -> .74-.75); depth matches the noisy heightmap (the depth pipeline
 loses nothing against the elevation-map route). All students plateau ~14 points below the teacher, already by iteration

@@ -65,7 +65,8 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
   2026-12-16 with P6 (PPO teacher -> depth student) mid-run and the P5 smoke test (`jpw/student_imag.py`) just started: both lost,
   and so were the DAgger student checkpoints (no HF token there). Code is in the repo; rerun 2026-12-16 on the CDS mahamathi
   cluster (NVIDIA, `ssh mahamathi`, repo `~/jpw`, venv `~/venvs/depth` with Warp's CUDA 12 wheel: the PyPI wheel needs a CUDA 13
-  driver, the nodes have 12.4): job 87403 = depth DAgger (D2A01) -> P5, job 87404 = P6; `slurm/cds_student.sbatch`, HF sync on.
+  driver, the nodes have 12.4): Results (RESULTS section 3): P6 (PPO teacher -> depth
+  student) **.823**, D2A01-teacher depth student .750, P5 (imagination, first config) .711. All synced to HF. No jobs running.
 
 ## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
 - **AMD** `ssh iisc_amd`, repo `~/jpw_baselines`, venv `~/venvs/jpw` (has `huggingface_hub`, can pull checkpoints from HF itself);
