@@ -97,12 +97,39 @@ pose, 50 Hz, noise 0.1 in the sim) [M]. What we lack: a deployable actor, a rend
 Depth as SVM (section 2). Proprio: Playground's existing sensor noise on the 48-d state [M]. Odometry: per-episode goal-position bias
 (~0.1 m) + random walk. Physics: our existing domain randomisation (`env.domain_randomization`) [M]. Camera mount pitch randomised.
 
+### 3.7 Renderer test result (2026-12-16, sandbox sb-44ea, `tools/depth_render_check.py`) [M]
+- **Library:** MuJoCo Warp's batch renderer (`mujoco_warp.create_render_context / refit_bvh / render`, depth buffer in
+  `rc.depth_data`). Ray-traced, heightfield supported, per-world camera poses. Installed in a separate venv `/marimo/ve10`:
+  `uv pip install 'jax[cuda12]' mujoco warp-lang mujoco-warp` resolved to jax 0.12.1 (same as our runs), mujoco 4.1.0,
+  mujoco-warp 4.1.0, warp-lang 1.20.1. `mjx.ray` in our mujoco 3.3.7 has no heightfield support, so it is not an option.
+- **Correctness:** depth is z-depth (along the camera axis); it matches CPU `mujoco.mj_ray` on the full Go1Tiles heightfield
+  (1600 x 1760 cells) to < 0.3 mm on every pixel of 4 random poses.
+- **Trap:** the near plane is `vis.map.znear x extent`, and the tile grid's extent is 118.9 m, so every surface closer than ~1.2 m was
+  dropped (60-70% of pixels for a downward-looking head camera). Set `znear` explicitly (we used 2 cm).
+- **Speed (RTX PRO 6000):** 2048 worlds per call: 3.1 ms at 87 x 58, 2.0 ms at 64 x 48; 1024 worlds: 1.7 / 1.2 ms. Training
+  collects 2 steps per iteration (~6 ms); imagination of 1024 rollouts x 32 steps needs 32 sequential calls (~40-55 ms per
+  actor update, ~0.3-0.45 s per iteration at 8 updates, vs ~1.35 s per iteration now) [I, from these timings].
+- **Zero-copy to JAX** works (`wp.to_jax`).
+- **Open issues before using it in training:**
+  1. **Version conflict:** our simulator pins mujoco 3.3.7 / mujoco-mjx 3.3.7 / playground 0.0.5; the renderer needs mujoco 4.1.
+     One Python process cannot hold both. Either upgrade the simulator stack to 4.1 (then re-check that the D2A01 checkpoint still
+     scores ~.885, i.e. the physics did not change) or run the renderer in a separate process (awkward).
+  2. **Not inside `jax.jit`/`vmap(scan)`:** MuJoCo's docs say the renderer does not compose with `jax.vmap(jax.lax.scan)`; our
+     collection and imagination are jitted scans. The render calls would have to sit between jitted chunks (host loop over the
+     32 imagination steps), or go through mujoco_warp's JAX bindings (untested).
+  3. **NVIDIA only:** depth training cannot run on the AMD MI300X cluster.
+- **Heightfield export used by the test** (run in the working venv):
+  `python -c "import numpy as np, mujoco; from jpw import tgi_env; env,_=tgi_env.build_env(0,0.0,0.2,0.05); m=env._mj_model;
+  g=[i for i in range(m.ngeom) if m.geom_type[i]==mujoco.mjtGeom.mjGEOM_HFIELD][0]; h=m.geom_dataid[g]; nr,nc=m.hfield_nrow[h],m.hfield_ncol[h];
+  a=m.hfield_adr[h]; np.savez('/marimo/tiles_hfield.npz', data=m.hfield_data[a:a+nr*nc].reshape(nr,nc), size=m.hfield_size[h], pos=m.geom_pos[g], nrow=nr, ncol=nc)"`
+- **Noise:** no library found; copy SVM's depth settings (section 2) and DTC's elevation-map noise (arXiv 2309.15462) by hand.
+
 ## 4. Milestones (each with a pass/fail test)
 
 | # | What | Test | GPU |
 |---|---|---|---|
 | P0 | Held-out evals of D2A01T and D2A01S7 | **done**: D2A01T .853, D2A01S7 .605; teacher = **D2A01 `ckpt_final` (.885)** | done |
-| P1 | Heightfield depth renderer in JAX + tests (matches MuJoCo's own depth render on a few poses to < 1 cm) + throughput at 2048 envs | renderer correct; cost per step known | ~0.5 h |
+| P1 | Depth renderer: **use MuJoCo Warp's batch renderer, do not write our own** | **done 2026-12-16** (section 3.7): matches CPU `mj_ray` to < 0.3 mm; 2048 x 87x58 in 3.1 ms | done |
 | P2 | Deployable-observation plumbing: `ac.student_obs` (proprio history, noisy odometry goal), depth in the env obs, replay stores depth or re-renders from `aux` | tests on CPU | none |
 | P3 | **Bounds** with the teacher frozen: (a) blind student (proprio history only), (b) student with a noisy 12 x 8 heightmap instead of depth, both by action distillation on real rollouts | (a) gives the floor, (b) the ceiling for perception | 2 runs |
 | P4 | **Depth student by distillation** (teacher frozen, DAgger on real rollouts) | the standard recipe; first deployable number | 1 run |
@@ -115,7 +142,7 @@ Order: P0, P1, P2 (no GPU) can run in parallel; then P3 -> P4 -> P6 -> P5; P7 al
 Win condition for the deployable phase (proposal): P5 held-out success >= the deployable PPO baseline (P6) on two seeds.
 
 ## 5. Risks and open questions
-- **Rendering cost** could dominate (Agarwal et al. report ~400x slower with depth [L]); P1 measures it before anything is built on it.
+- **Rendering cost:** measured, small (section 3.7). The integration cost (mujoco version, jit boundaries) is the real risk now.
 - **Odometry:** a goal 3 m away needs position estimates good to ~0.3 m at the end; our success radius is 0.5 m. Leg odometry on stairs
   drifts; this may need a waypoint/heading task instead of a position goal for hardware.
 - **Seed sensitivity of the teacher:** D2A01 replicated on seed 8 only. The student inherits that; P0 decides, and a teacher that is
