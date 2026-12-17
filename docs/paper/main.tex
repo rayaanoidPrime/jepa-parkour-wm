@@ -36,9 +36,10 @@ The policy still reads privileged simulator inputs; we outline a route to a dept
 Model-based reinforcement learning promises sample efficiency by training a policy in imagination.
 For legged locomotion, recent work trains policies by first-order gradients through learned \emph{physical-state} models
 with terrain looked up geometrically \citep{tgi,supermimic,svm}. Latent world models of the JEPA family
-\citep{ijepa,vicreg} learn representations without reconstruction, but in control they have been used with sampling planners and
-short horizons, or as perception encoders, rather than for training a policy by analytic gradients over long horizons
-(our literature search, not exhaustive).
+\citep{ijepa,vicreg} learn representations without reconstruction. In control they have mostly been used with sampling planners
+\citep{vjepa2,tdmpc2} or as perception encoders trained beside a model-free policy \citep{jeplo}; PWM \citep{pwm} trains policies by
+first-order gradients through a reconstruction-free latent model, but on flat ground. We found no work that does so for legged
+locomotion on varied terrain with an EMA-target JEPA model over 32-step horizons (our search, not exhaustive).
 
 We ask whether a JEPA latent world model can support this kind of policy learning on contact-rich terrain locomotion.
 Our contributions are:
@@ -59,13 +60,18 @@ know model-based RL can go straight to Section~\ref{sec:setup}.
 \input{background}
 
 \section{Related work}
-\paragraph{Policy learning through learned models.} Dreamer \citep{dreamerv3} backpropagates value estimates through a latent
-model with stochastic latents and reconstruction. Terrain-Grounded Imagination (TGI) \citep{tgi} and SuperMimic \citep{supermimic}
-train legged policies by first-order gradients through physical-state models; terrain features are recomputed geometrically at
-the imagined pose, which their ablations find essential. Super Visual Mimic (SVM) \citep{svm} extends this to a depth-camera
+\paragraph{Policy learning through learned models.} Dreamer \citep{dreamer} backpropagates value estimates through a latent
+model with stochastic latents and reconstruction (DreamerV3 \citep{dreamerv3} later switched to likelihood-ratio actor gradients).
+SuperMimic \citep{supermimic} trains a flat-ground humanoid tracking policy by first-order gradients through a physical-state model.
+Terrain-Grounded Imagination (TGI) \citep{tgi} extends this to terrain for a humanoid and a quadruped; terrain features are
+recomputed geometrically at the imagined pose, which its ablation finds essential (86.5\% vs 15.8\% success). LuBan \citep{luban}
+is concurrent quadruped work with 32-step backpropagation through a physical-state model. PWM \citep{pwm} does first-order policy
+learning through a TD-MPC2-style latent model. Super Visual Mimic (SVM) \citep{svm} extends this to a depth-camera
 humanoid policy by ray-casting depth at imagined states. We keep the analytic terrain lookups and the analytic reward but replace
 the physical-state model by a JEPA latent model with a decoder.
-\paragraph{JEPA world models.} I-JEPA \citep{ijepa} predicts target-encoder embeddings; VICReg \citep{vicreg} prevents collapse.
+\paragraph{JEPA world models.} I-JEPA \citep{ijepa} predicts target-encoder embeddings; VICReg \citep{vicreg} prevents collapse;
+V-JEPA~2 \citep{vjepa2} plans with an action-conditioned JEPA by sampling. JEPLO \citep{jeplo} uses a JEPA world model as a LiDAR
+terrain representation for legged locomotion, with the policy trained by PPO and no gradients through the model.
 \paragraph{Plasticity and collapse in RL.} Long training can degrade policies through loss of plasticity \citep{primacy,mindmodel};
 our diagnostic (Section~\ref{sec:collapse}) finds that in our setting the world model keeps its accuracy and the policy moves first.
 \paragraph{Vision-based parkour.} Privileged-teacher/depth-student distillation is the standard recipe
@@ -103,8 +109,8 @@ $1/\text{nominal error}^2$, plus per-foot contact heads.
 The base pose is integrated from decoded velocities; goal features and the heightmap are recomputed at the integrated pose by
 differentiable lookups in the true terrain; reward and termination are evaluated analytically on the decoded state with the same
 function the simulator uses. Real and imagined rewards therefore differ only by model error.
-\paragraph{Policy update.} The critic regresses $\lambda$-returns ($\gamma=0.99$, $\lambda=0.95$). The actor uses PODS-style
-regression: the gradient of the negative return with respect to each action, clipped per sample and per step at 3$\times$ the batch
+\paragraph{Policy update.} The critic regresses $\lambda$-returns ($\gamma=0.99$, $\lambda=0.95$). The actor uses a PODS-style \citep{pods}
+regression (Section~\ref{sec:pg} lists how it differs from PODS): the gradient of the negative return with respect to each action, clipped per sample and per step at 3$\times$ the batch
 median, defines a target $a-\eta\,g/\mathrm{rms}(g)$ ($\eta=0.05$) that the actor regresses onto for 4 steps.
 Adam, learning rate $3\cdot10^{-4}$. Each iteration collects 2 steps from 2,048 environments and runs 8 world-model and 8
 actor-critic updates; a 12k-iteration run uses 49.2M environment steps.

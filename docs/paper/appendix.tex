@@ -3,7 +3,9 @@
 
 \section{A reading path to expertise in this area}\label{app:path}
 Read in this order. Each stage assumes the previous ones. ``Skim'' means read the introduction, the method figure and the
-experiments; ``study'' means work through the equations. Times are rough, for a reader with a machine-learning background.
+experiments; ``study'' means work through the equations. Times are rough, for a reader with a machine-learning background. In every stage, start with the blog posts and project
+pages listed in the matching \emph{Read next} box of Section~\ref{sec:primer}; they give the intuition in an hour or two, and the
+papers below then fill in the details.
 
 \paragraph{Stage 1: reinforcement learning foundations (1--2 weeks).}
 \begin{enumerate}
@@ -18,18 +20,23 @@ the baseline every locomotion paper compares against.
 \item Mohamed et al.\ \citep{mcgrad}, sections on score-function vs pathwise estimators (study).
 \item Suh et al.\ \citep{suh} (study). Take away: first-order gradients through contact can be worse than zeroth-order ones; when and why.
 \item SHAC \citep{shac} (study) and PODS \citep{pods} (study). Take away: short horizons plus a critic; gradients as regression targets.
+\item SVG \citep{svg} (skim) and Metz et al.\ \citep{metz} (study). Take away: the value-gradient family we belong to, and why
+gradients through long chains explode even in smooth systems.
 \end{enumerate}
 
 \paragraph{Stage 3: model-based RL and world models (1--2 weeks).}
 \begin{enumerate}
 \item Moerland et al.\ \citep{mbrlsurvey} (skim the taxonomy). Dyna \citep{dyna} (short; study).
-\item MBPO \citep{mbpo} (study). Take away: compounding error and model exploitation, and why short branched rollouts help.
+\item MBPO \citep{mbpo} (study), PETS \citep{pets} (skim) and objective mismatch \citep{mismatch} (study). Take away: compounding
+error, model exploitation and why accurate-on-average models can still mislead a policy.
 \item Dreamer \citep{dreamer} (study), DreamerV3 \citep{dreamerv3} (skim the robustness tricks). Take away: our agent's skeleton.
 \end{enumerate}
 
 \paragraph{Stage 4: self-supervised representations and JEPA (1 week).}
 \begin{enumerate}
-\item BYOL \citep{byol} and VICReg \citep{vicreg} (study). Take away: the two non-contrastive ways to avoid collapse; we use both.
+\item SimCLR \citep{simclr} (skim), BYOL \citep{byol}, SimSiam \citep{simsiam} and VICReg \citep{vicreg} (study). Take away:
+contrastive vs non-contrastive learning, why stop-gradient and a predictor prevent collapse, and the variance/covariance
+regulariser; we use an EMA target and VICReg.
 \item LeCun \citep{lecun2022} (JEPA sections), I-JEPA \citep{ijepa}, V-JEPA~2 \citep{vjepa2} (study I-JEPA, skim the others).
 \item TD-MPC2 \citep{tdmpc2} (skim). Take away: a reconstruction-free latent model used for control by planning, the main alternative
 to our gradient-based policy learning.
@@ -46,7 +53,8 @@ to our gradient-based policy learning.
 
 \paragraph{Stage 6: the frontier this paper sits on (1 week).}
 \begin{enumerate}
-\item TGI \citep{tgi}, SuperMimic \citep{supermimic}, Super Visual Mimic \citep{svm} (study all three, including ablations).
+\item SuperMimic \citep{supermimic}, TGI \citep{tgi}, Super Visual Mimic \citep{svm} (study all three, including ablations), then
+PWM \citep{pwm} and LuBan \citep{luban} (skim; the closest latent-model and quadruped work).
 \item Plasticity: Lyle et al.\ \citep{lyle}, Dohare et al.\ \citep{dohare}, Nikishin et al.\ \citep{primacy}, Qiao et al.\
 \citep{mindmodel} (skim). Muon \citep{muon} (skim).
 \item This paper, then the code: \texttt{jpw/agent.py} (world model, imagination, PODS, anchor), \texttt{jpw/goal\_task.py} (reward),
@@ -76,7 +84,8 @@ weight decay. A: anchor (trust region) of weight 1.0; A01: weight 0.1. S7: seed 
 \item[Anchor, anchor\_dist] The trust-region penalty toward a slow EMA copy of the actor, and the logged mean distance to it.
 \item[Imagined/real reward ratio] Mean imagined reward per step divided by the mean real reward per step for the same policy; $>1$
 means the model is optimistic (exploitable).
-\item[PODS] Policy update that regresses the actor onto actions moved along the normalised return gradient \citep{pods}.
+\item[PODS-style update] Our actor update: regress the actor onto actions moved a fixed step along the RMS-normalised return
+gradient; adapted from PODS \citep{pods}, which uses a line search and no critic.
 \item[DAgger student] Deployable policy trained to imitate the teacher on states the student visits \citep{dagger}.
 \item[P3--P6] Deployable-policy milestones: blind and noisy-heightmap bounds (P3), depth student by DAgger (P4), depth student
 trained through imagination (P5), PPO teacher distilled into the same depth student (P6, the deployable bar).

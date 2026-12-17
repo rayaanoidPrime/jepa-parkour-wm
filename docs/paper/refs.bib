@@ -1,22 +1,23 @@
-% Entries marked TODO: fill authors/venue from the paper before submission; IDs as recorded in docs/archive/status_log_2026-12-16.md.
+% Checked against arXiv / proceedings 2026-12-17.
 
 @article{tgi,
-  title   = {Terrain-Grounded Imagination},
-  author  = {{TODO: authors}},
+  title   = {Terrain-Grounded Imagination: A Recipe for Training Perceptive Legged Locomotion through a World Model},
+  author  = {Heyrman, Matthias and Hutter, Marco},
   journal = {arXiv preprint arXiv:2611.41771},
   year    = {2026}
 }
 
-@article{supermimic,
-  title   = {{SuperMimic}},
-  author  = {{TODO: authors}},
-  journal = {arXiv preprint arXiv:2610.28480},
-  year    = {2026}
+@inproceedings{supermimic,
+  title     = {{SuperMimic}: Scaling Humanoid Whole-Body Control with One Differentiable World Model},
+  author    = {Liao, Qiayuan and Shao, Yiyang and Long, Junfeng and Zakka, Kevin and Horowitz, Roberto and Abbeel, Pieter and Sreenath, Koushil},
+  booktitle = {CoRL},
+  year      = {2026},
+  note      = {arXiv:2610.28480}
 }
 
 @article{svm,
-  title   = {Super Visual Mimic},
-  author  = {{TODO: authors}},
+  title   = {Super Visual Mimic: Learning Perceptive Humanoid Control in Hours},
+  author  = {Liu, Yilang and You, Haoxiang and Yu, Xihang and Yu, Eric Yang and Ji, Yandong and Zhang, Songyuan and Fan, Chuchu and Abraham, Ian},
   journal = {arXiv preprint arXiv:2612.23596},
   year    = {2026}
 }
@@ -36,10 +37,14 @@
 }
 
 @article{dreamerv3,
-  title   = {Mastering Diverse Domains through World Models},
+  title   = {Mastering Diverse Control Tasks through World Models},
   author  = {Hafner, Danijar and Pasukonis, Jurgis and Ba, Jimmy and Lillicrap, Timothy},
-  journal = {arXiv preprint arXiv:2301.04104},
-  year    = {2023}
+  journal = {Nature},
+  volume  = {640},
+  number  = {8059},
+  pages   = {647--653},
+  year    = {2025},
+  note    = {arXiv:2301.04104}
 }
 
 @article{ppo,
@@ -51,7 +56,7 @@
 
 @article{playground,
   title   = {{MuJoCo Playground}},
-  author  = {{TODO: authors (Zakka et al.)}},
+  author  = {Zakka, Kevin and Tabanpour, Baruch and Liao, Qiayuan and Haiderbhai, Mustafa and Holt, Samuel and Luo, Jing Yuan and Allshire, Arthur and Frey, Erik and Sreenath, Koushil and Kahrs, Lueder A. and Sferrazza, Carmelo and Tassa, Yuval and Abbeel, Pieter},
   journal = {arXiv preprint arXiv:2502.08844},
   year    = {2025}
 }
@@ -63,11 +68,12 @@
   year      = {2022}
 }
 
-@article{mindmodel,
-  title   = {Mind the Model, Not the Agent: The Primacy Bias in Model-based {RL}},
-  author  = {{TODO: authors (Qiao et al.)}},
-  journal = {arXiv preprint arXiv:2310.15017},
-  year    = {2023}
+@inproceedings{mindmodel,
+  title     = {Mind the Model, Not the Agent: The Primacy Bias in Model-based {RL}},
+  author    = {Qiao, Zhongjian and Lyu, Jiafei and Li, Xiu},
+  booktitle = {ECAI},
+  year      = {2024},
+  note      = {arXiv:2310.15017}
 }
 
 @inproceedings{agarwal,
@@ -79,17 +85,18 @@
 
 @inproceedings{parkour,
   title     = {Robot Parkour Learning},
-  author    = {{TODO: authors (Zhuang et al.)}},
+  author    = {Zhuang, Ziwen and Fu, Zipeng and Wang, Jianren and Atkeson, Christopher and Schwertfeger, Soeren and Finn, Chelsea and Zhao, Hang},
   booktitle = {CoRL},
   year      = {2023},
   note      = {arXiv:2309.05665}
 }
 
-@article{extremeparkour,
-  title   = {Extreme Parkour with Legged Robots},
-  author  = {{TODO: authors (Cheng et al.)}},
-  journal = {arXiv preprint arXiv:2309.14341},
-  year    = {2023}
+@inproceedings{extremeparkour,
+  title     = {Extreme Parkour with Legged Robots},
+  author    = {Cheng, Xuxin and Shi, Kexin and Agarwal, Ananye and Pathak, Deepak},
+  booktitle = {ICRA},
+  year      = {2024},
+  note      = {arXiv:2309.14341}
 }
 
 % ---- added for the primer (Section 2) and reading path (Appendix A) ----
@@ -110,6 +117,7 @@
   title     = {Trust Region Policy Optimization},
   author    = {Schulman, John and Levine, Sergey and Abbeel, Pieter and Jordan, Michael and Moritz, Philipp},
   booktitle = {ICML},
+  pages     = {1889--1897},
   year      = {2015}
 }
 @article{mcgrad,
@@ -117,6 +125,8 @@
   author  = {Mohamed, Shakir and Rosca, Mihaela and Figurnov, Michael and Mnih, Andriy},
   journal = {Journal of Machine Learning Research},
   volume  = {21},
+  number  = {132},
+  pages   = {1--62},
   year    = {2020}
 }
 @inproceedings{suh,
@@ -167,7 +177,7 @@
 }
 @inproceedings{byol,
   title     = {Bootstrap Your Own Latent: A New Approach to Self-Supervised Learning},
-  author    = {Grill, Jean-Bastien and Strub, Florian and Altch{\'e}, Florent and Tallec, Corentin and Richemond, Pierre H. and others},
+  author    = {Grill, Jean-Bastien and Strub, Florian and Altch{\'e}, Florent and Tallec, Corentin and Richemond, Pierre H. and Buchatskaya, Elena and others},
   booktitle = {NeurIPS},
   year      = {2020}
 }
@@ -179,7 +189,7 @@
 }
 @article{vjepa2,
   title   = {{V-JEPA} 2: Self-Supervised Video Models Enable Understanding, Prediction and Planning},
-  author  = {Assran, Mido and others},
+  author  = {Assran, Mido and Bardes, Adrien and Fan, David and Garrido, Quentin and Howes, Russell and Komeili, Mojtaba and others},
   journal = {arXiv preprint arXiv:2506.09985},
   year    = {2025}
 }
@@ -193,7 +203,8 @@
   title     = {Learning to Walk in Minutes Using Massively Parallel Deep Reinforcement Learning},
   author    = {Rudin, Nikita and Hoeller, David and Reist, Philipp and Hutter, Marco},
   booktitle = {CoRL},
-  year      = {2022}
+  pages     = {91--100},
+  year      = {2021}
 }
 @inproceedings{mujoco,
   title     = {{MuJoCo}: A Physics Engine for Model-Based Control},
@@ -240,6 +251,8 @@
   author  = {Dohare, Shibhansh and Hernandez-Garcia, J. Fernando and Lan, Qingfeng and Rahman, Parash and Mahmood, A. Rupam and Sutton, Richard S.},
   journal = {Nature},
   volume  = {632},
+  number  = {8026},
+  pages   = {768--774},
   year    = {2024}
 }
 @inproceedings{adam,
@@ -250,7 +263,106 @@
 }
 @misc{muon,
   title        = {Muon: An Optimizer for Hidden Layers in Neural Networks},
-  author       = {Jordan, Keller and others},
+  author       = {Jordan, Keller and Jin, Yuchen and Boza, Vlado and You, Jiacheng and Cesista, Franz and Newhouse, Laker and Bernstein, Jeremy},
   howpublished = {Blog post, \url{https://kellerjordan.github.io/posts/muon/}},
   year         = {2024}
+}
+
+% ---- added after the web fact-check (2026-12-17) ----
+@article{pwm,
+  title   = {{PWM}: Policy Learning with Multi-Task World Models},
+  author  = {Georgiev, Ignat and Giridhar, Varun and Hansen, Nicklas and Garg, Animesh},
+  journal = {arXiv preprint arXiv:2407.02466},
+  year    = {2024}
+}
+@article{luban,
+  title   = {{LuBan}: Learned-Dynamics Unrolled Backpropagation with Adversarial Natural-Gait Priors for Quadruped Locomotion},
+  author  = {Xu, Leihong and Zhang, Kun and Cai, Zhaoyang and Zhang, Lei},
+  journal = {arXiv preprint arXiv:2612.08572},
+  year    = {2026}
+}
+@article{jeplo,
+  title   = {{JEPLO}: Joint-Embedding Predictive Learning for {LiDAR}-Based Legged Locomotion},
+  author  = {Yuan, Qihao and Qiu, Yixuan and Cao, Ziyu and Cao, Ming and Li, Kailai},
+  journal = {arXiv preprint arXiv:2609.15770},
+  year    = {2026}
+}
+@inproceedings{simsiam,
+  title     = {Exploring Simple {Siamese} Representation Learning},
+  author    = {Chen, Xinlei and He, Kaiming},
+  booktitle = {CVPR},
+  year      = {2021},
+  note      = {arXiv:2011.10566}
+}
+@inproceedings{dormant,
+  title     = {The Dormant Neuron Phenomenon in Deep Reinforcement Learning},
+  author    = {Sokar, Ghada and Agarwal, Rishabh and Castro, Pablo Samuel and Evci, Utku},
+  booktitle = {ICML},
+  year      = {2023},
+  note      = {arXiv:2302.12902}
+}
+@inproceedings{pinto,
+  title     = {Asymmetric Actor Critic for Image-Based Robot Learning},
+  author    = {Pinto, Lerrel and Andrychowicz, Marcin and Welinder, Peter and Zaremba, Wojciech and Abbeel, Pieter},
+  booktitle = {RSS},
+  year      = {2018},
+  note      = {arXiv:1710.06542}
+}
+@inproceedings{dreamerv2,
+  title     = {Mastering {Atari} with Discrete World Models},
+  author    = {Hafner, Danijar and Lillicrap, Timothy and Norouzi, Mohammad and Ba, Jimmy},
+  booktitle = {ICLR},
+  year      = {2021},
+  note      = {arXiv:2010.02193}
+}
+@inproceedings{simclr,
+  title     = {A Simple Framework for Contrastive Learning of Visual Representations},
+  author    = {Chen, Ting and Kornblith, Simon and Norouzi, Mohammad and Hinton, Geoffrey},
+  booktitle = {ICML},
+  year      = {2020},
+  note      = {arXiv:2002.05709}
+}
+@inproceedings{rankme,
+  title     = {{RankMe}: Assessing the Downstream Performance of Pretrained Self-Supervised Representations by Their Rank},
+  author    = {Garrido, Quentin and Balestriero, Randall and Najman, Laurent and LeCun, Yann},
+  booktitle = {ICML},
+  year      = {2023},
+  note      = {arXiv:2210.02885}
+}
+@inproceedings{jing,
+  title     = {Understanding Dimensional Collapse in Contrastive Self-supervised Learning},
+  author    = {Jing, Li and Vincent, Pascal and LeCun, Yann and Tian, Yuandong},
+  booktitle = {ICLR},
+  year      = {2022},
+  note      = {arXiv:2110.09348}
+}
+@inproceedings{svg,
+  title     = {Learning Continuous Control Policies by Stochastic Value Gradients},
+  author    = {Heess, Nicolas and Wayne, Greg and Silver, David and Lillicrap, Timothy and Tassa, Yuval and Erez, Tom},
+  booktitle = {NeurIPS},
+  year      = {2015}
+}
+@article{metz,
+  title   = {Gradients are Not All You Need},
+  author  = {Metz, Luke and Freeman, C. Daniel and Schoenholz, Samuel S. and Kachman, Tal},
+  journal = {arXiv preprint arXiv:2111.05803},
+  year    = {2021}
+}
+@article{schwarke,
+  title   = {Learning Quadrupedal Locomotion via Differentiable Simulation},
+  author  = {Schwarke, Clemens and others},
+  journal = {arXiv preprint arXiv:2404.02887},
+  year    = {2024}
+}
+@inproceedings{pets,
+  title     = {Deep Reinforcement Learning in a Handful of Trials using Probabilistic Dynamics Models},
+  author    = {Chua, Kurtland and Calandra, Roberto and McAllister, Rowan and Levine, Sergey},
+  booktitle = {NeurIPS},
+  year      = {2018}
+}
+@inproceedings{mismatch,
+  title     = {Objective Mismatch in Model-based Reinforcement Learning},
+  author    = {Lambert, Nathan and Amos, Brandon and Yadan, Omry and Calandra, Roberto},
+  booktitle = {Learning for Dynamics and Control (L4DC)},
+  year      = {2020}
 }
