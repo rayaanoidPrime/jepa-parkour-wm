@@ -2,6 +2,7 @@
 # Deployable-student runs on the CDS mahamathi cluster (NVIDIA; docs/PLAN_DEPLOY.md P4-P6).
 #   JOB=dagger_imag  depth DAgger student from D2A01, held-out evals, then the imagination student (P5) from it, held-out evals
 #   JOB=ppo_dagger   depth DAgger student from the PPO teacher (P6), held-out evals
+#   JOB=imag_h8      P5 with an 8-step imagination horizon, from the existing depth DAgger student, held-out evals
 # Every run syncs its log and checkpoints to the HF repo every 10 min (token in ~/.hf_token, never printed).
 #   cd ~/jpw && JOB=dagger_imag sbatch slurm/cds_student.sbatch
 #SBATCH --job-name=jpw_student
@@ -48,6 +49,13 @@ case "$JOB" in
     ;;
   ppo_dagger)
     dagger student_dagger_depth_ppoteacher_seed0 $PPO
+    ;;
+  imag_h8)
+    R=student_imag_depth_h8_seed0
+    sync_start $R
+    $PY -m jpw.student_imag --init runs/student_dagger_depth_seed0/ckpt_final.pkl --run-name $R --runs-dir runs --set horizon=8 > logs/$R.log 2>&1
+    heldout $R
+    sync_stop $R
     ;;
   *) echo "unknown JOB=$JOB"; exit 1 ;;
 esac
