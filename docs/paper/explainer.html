@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JEPA parkour agent explained</title>
+<meta name="claude:search" content="An illustrated technical explainer of a quadruped locomotion agent trained inside a JEPA latent world model. It walks through the world model architecture, imagination rollouts, the policy update, the late-collapse diagnosis and the deployable depth-camera student, with diagrams, equations and result charts. Similar to a paper's method section or an illustrated blog post on model-based reinforcement learning.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0b0d14,#e8ebf5);--soft:light-dark(#4a5068,#a3aac2);--zone:light-dark(#eef2ff,#121833);--line:light-dark(#c9d2ee,#2a3358);--co:light-dark(#1240e0,#7b97ff);--co2:light-dark(#1240e0,#3d63f5);--warn:light-dark(#c2410c,#fb923c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;font-weight:600;line-height:1.08;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}
+h2{font-size:clamp(25px,3.2vw,34px);margin-bottom:14px}
+h3{font-size:19px;margin:26px 0 8px}
+p{margin:0 0 14px;max-width:72ch}
+a{color:var(--co)}
+.band{padding-block:clamp(28px,4vw,60px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1180px;margin:0 auto}
+.strip{background:var(--co2);color:#fff}
+.strip p{color:#e6ecff;max-width:80ch}
+.strip .kick{font-size:15px;color:#cfd9ff;margin-bottom:10px}
+.zone{background:var(--zone)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:4px;padding:8px max(5vw,16px);max-width:1180px;margin:0 auto}
+nav a{flex:none;text-decoration:none;color:var(--ink);font-size:14px;padding:8px 11px;border-radius:6px}
+nav a:hover,nav a:focus-visible{background:var(--zone);outline:none}
+.scroll{overflow-x:auto}
+.grid2{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start}
+@media(max-width:860px){.grid2{grid-template-columns:minmax(0,1fr)}}
+figure{margin:18px 0 22px}
+figure svg{display:block;width:100%;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--soft);margin-top:8px;max-width:80ch}
+.eq{overflow-x:auto;padding:4px 0;margin:6px 0 14px}
+.note{font-size:14.5px;color:var(--soft)}
+.bars{display:grid;gap:7px;margin:10px 0}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 3.2em;gap:10px;align-items:center;font-size:14.5px}
+.track{height:20px;background:var(--zone);border-radius:3px;overflow:hidden}
+.fill{height:100%;background:var(--soft);opacity:.55}
+.fill.hi{background:var(--co);opacity:1}
+.fill.bar{background:var(--warn);opacity:.85}
+.val{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+@media(max-width:560px){.row{grid-template-columns:minmax(0,1fr) 3em}.row .track{grid-column:1/-1;order:3}}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-top:22px}
+.big div{border-top:2px solid rgba(255,255,255,.5);padding-top:8px}
+.big b{display:block;font:600 clamp(28px,4vw,40px)/1 "Space Grotesk",sans-serif}
+.big span{font-size:14px;color:#dbe3ff}
+table{border-collapse:collapse;font-size:14.5px;margin:8px 0}
+th,td{padding:7px 12px;text-align:left;border-bottom:1px solid var(--line)}
+th{font-weight:600}
+td.n{font-variant-numeric:tabular-nums}
+.heat td.n{font-weight:600}
+.ctl{display:flex;flex-wrap:wrap;gap:18px;align-items:center;margin:8px 0}
+.ctl label{font-size:14.5px;display:flex;gap:8px;align-items:center}
+input[type=range]{width:170px;accent-color:var(--co);height:28px}
+input[type=range]:focus-visible{outline:2px solid var(--co);outline-offset:2px}
+#lw{height:150px}
+.tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:4px;background:var(--zone);color:var(--soft)}
+footer{font-size:14px;color:var(--soft)}
+.katex{font-size:1.06em}
+</style>
+</head>
+<body>
+
+<header class="band strip">
+ <div class="wrap">
+  <p class="kick">Explainer, 17 December 2026 · draft for the write-up</p>
+  <h1>A quadruped learns terrain inside a JEPA world model</h1>
+  <p style="margin-top:16px">A simulated Unitree Go1 learns to walk to a goal over 11 terrain types without the policy ever being trained on real
+  steps: it is trained by backpropagating imagined returns through a learned JEPA latent world model. With the policy reading the model's
+  decoded physical state and a weak trust region on the actor, it reaches 88.5% success on unseen terrain layouts, 1.2 points below PPO,
+  with 4.5× fewer simulator steps. The open problem is the deployable version: a depth-camera student trained the same way does not yet
+  beat simple imitation.</p>
+  <div class="big">
+   <div><b>.885</b><span>our best, held-out success</span></div>
+   <div><b>.897</b><span>PPO, 221M steps</span></div>
+   <div><b>49M</b><span>our simulator steps</span></div>
+   <div><b>.823</b><span>bar for a deployable depth policy</span></div>
+  </div>
+ </div>
+</header>
+
+<nav><div class="scroll">
+ <a href="#loop">The loop</a><a href="#task">Task</a><a href="#wm">World model</a><a href="#imag">Imagination</a><a href="#policy">Policy update</a>
+ <a href="#input">Policy input</a><a href="#collapse">Late collapse</a><a href="#deploy">Deployable student</a><a href="#next">What is next</a>
+</div></nav>
+
+<section class="band" id="loop"><div class="wrap">
+ <h2>One loop, two learners</h2>
+ <p>Every iteration does four things. 2,048 simulated robots each take 2 real steps; a world model learns to predict from replayed
+ windows; the policy is then trained only on 32-step rollouts imagined by that model; and the improved policy collects the next steps.
+ Real experience trains the model; the model trains the policy.</p>
+ <figure>
+  <svg viewBox="0 0 960 300" role="img" aria-label="Training loop: real environment fills a replay buffer, which trains the world model; the world model imagines rollouts that train the critic and actor; the actor acts in the real environment.">
+   <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker>
+   <marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--co)"/></marker></defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.6">
+    <rect x="20" y="40" width="190" height="96" rx="8"/>
+    <rect x="270" y="40" width="190" height="96" rx="8"/>
+    <rect x="520" y="40" width="190" height="96" rx="8" stroke="var(--co)" stroke-width="2.4"/>
+    <rect x="770" y="40" width="170" height="96" rx="8"/>
+    <rect x="520" y="196" width="190" height="80" rx="8"/>
+   </g>
+   <g fill="currentColor" font-size="15" text-anchor="middle" font-family="Inter,sans-serif">
+    <text x="115" y="72" font-weight="600">Simulator</text><text x="115" y="94" font-size="13">2,048 Go1 robots, MJX</text><text x="115" y="113" font-size="13">2 steps each / iteration</text>
+    <text x="365" y="72" font-weight="600">Replay buffer</text><text x="365" y="94" font-size="13">obs, heightmap, action,</text><text x="365" y="113" font-size="13">reward, true physical state</text>
+    <text x="615" y="72" font-weight="600" fill="var(--co)">JEPA world model</text><text x="615" y="94" font-size="13">8 updates / iteration</text><text x="615" y="113" font-size="13">on 8-step windows</text>
+    <text x="855" y="72" font-weight="600">Actor π</text><text x="855" y="94" font-size="13">reads decoded state,</text><text x="855" y="113" font-size="13">goal, heightmap</text>
+    <text x="615" y="228" font-weight="600">Imagination</text><text x="615" y="250" font-size="13">1,024 starts × 32 steps</text>
+   </g>
+   <g stroke="currentColor" stroke-width="1.6" fill="none">
+    <path d="M210 88H266" marker-end="url(#ar)"/>
+    <path d="M460 88H516" marker-end="url(#ar)"/>
+    <path d="M615 136V192" marker-end="url(#ar)"/>
+    <path d="M710 236H855V140" stroke="var(--co)" marker-end="url(#arc)"/>
+    <path d="M855 40V16H115V36" marker-end="url(#ar)"/>
+    <path d="M365 136V236H516" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+   </g>
+   <g fill="currentColor" font-size="12.5" font-family="Inter,sans-serif">
+    <text x="214" y="80">stores</text><text x="464" y="80">samples</text><text x="623" y="170">rolls forward</text>
+    <text x="728" y="230" fill="var(--co)">gradients of return → critic, actor</text>
+    <text x="440" y="12" text-anchor="middle">acts (with exploration noise)</text>
+    <text x="372" y="228">start states</text>
+   </g>
+  </svg>
+  <figcaption>Figure 1. The training loop. Only the world model sees real transitions as training targets; the actor and critic learn
+  entirely from imagined rollouts started at replayed real states. A 12,000-iteration run uses 12,000 × 2 × 2,048 ≈ 49M real steps.</figcaption>
+ </figure>
+</div></section>
+
+<section class="band zone" id="task"><div class="wrap grid2">
+ <div>
+  <h2>The task and the robot's controls</h2>
+  <p><b>Go1Tiles</b> is a MuJoCo MJX heightfield of 11 × 10 tiles of 8 m: stairs down and up, boxes, rough ground, slopes down and up,
+  flat, stepping stones, climb up and down, and gaps, each at 10 difficulty levels. An episode spawns the robot facing a random
+  direction, puts a goal 2.5–3.5 m away and lasts 400 steps (8 s at 50 Hz). Success means ending within 0.5 m of the goal. Falling,
+  tilting too far or touching down with the belly ends the episode early.</p>
+  <p>The policy outputs a 12-d action, one offset per joint around the standing pose. A PD loop turns it into torque:</p>
+  <div class="eq">$$\tau = k_p\,(q_{\text{default}} + s\,a - q) - k_d\,\dot q,\qquad k_p=35,\;k_d=0.5,\;s=0.5,\;a\in[-1,1]^{12}.$$</div>
+  <p>The reward is a sum of task terms (close to the goal in the last 4 s, moving towards it at 0.3–2 m/s, facing it, standing square
+  when there), event penalties (spinning, belly near the ground, foot slip) and smoothness penalties (joint speed, torque, action
+  change, power, roll). There is no reward for staying alive. Every term is a smooth function of the physical state, the pose and the
+  terrain, which is what lets the same code score an imagined step.</p>
+ </div>
+ <div>
+  <h3 style="margin-top:0">What the world model reads</h3>
+  <table class="stack">
+   <thead><tr><th>Block</th><th>Size</th><th>Contents</th></tr></thead>
+   <tbody>
+    <tr><td>Proprioception (noisy)</td><td class="n">48</td><td>base velocity, gyro, gravity direction, joint angles and speeds, last action, command</td></tr>
+    <tr><td>Privileged (exact)</td><td class="n">123</td><td>actuator forces, foot contacts and velocities, and more</td></tr>
+    <tr><td>Goal features</td><td class="n">5</td><td>goal direction, distance and time left, from the true pose</td></tr>
+    <tr><td>Heightmap</td><td class="n">12×8</td><td>terrain heights around the base, ≈0.13 m cells</td></tr>
+   </tbody>
+  </table>
+  <p class="note">Every agent in the privileged phase reads all of this. The deployable student (below) removes the privileged block, the
+  exact base velocity, the true-pose goal and the simulator heightmap.</p>
+ </div>
+</div></section>
+
+<section class="band" id="wm"><div class="wrap">
+ <h2>The world model: predict embeddings, then read out physics</h2>
+ <p>The model never reconstructs observations. An encoder maps the observation and heightmap to a 256-d latent; a predictor rolls
+ that latent forward with the actions; training asks the rolled-forward latent to match what a slow copy of the encoder says the
+ future looks like. A separate decoder reads the robot's physical state out of any latent, real or imagined.</p>
+ <figure>
+  <div class="scroll"><svg viewBox="0 0 980 360" style="min-width:680px" role="img" aria-label="World model: the online encoder encodes the first observation, the predictor rolls the latent forward for K equals 8 steps with actions and terrain features, each predicted latent is compared to the EMA target encoder's embedding of the real future observation, and a decoder maps latents to the physical state.">
+   <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+   <g font-family="Inter,sans-serif" font-size="13" fill="currentColor" text-anchor="middle">
+    <text x="70" y="30" font-weight="600">o₀, heightmap₀</text>
+    <text x="290" y="30" font-weight="600">o₁</text><text x="470" y="30" font-weight="600">o₂</text><text x="760" y="30" font-weight="600">o₈</text>
+   </g>
+   <g fill="none" stroke="currentColor" stroke-width="1.6">
+    <rect x="20" y="50" width="100" height="58" rx="6"/>
+    <rect x="240" y="50" width="100" height="58" rx="6" stroke-dasharray="4 3"/>
+    <rect x="420" y="50" width="100" height="58" rx="6" stroke-dasharray="4 3"/>
+    <rect x="710" y="50" width="100" height="58" rx="6" stroke-dasharray="4 3"/>
+    <circle cx="70" cy="170" r="24" stroke="var(--co)" stroke-width="2.4"/>
+    <circle cx="290" cy="170" r="24" stroke="var(--co)" stroke-width="2.4"/>
+    <circle cx="470" cy="170" r="24" stroke="var(--co)" stroke-width="2.4"/>
+    <circle cx="760" cy="170" r="24" stroke="var(--co)" stroke-width="2.4"/>
+    <rect x="150" y="150" width="110" height="40" rx="6"/>
+    <rect x="330" y="150" width="110" height="40" rx="6"/>
+    <rect x="620" y="150" width="110" height="40" rx="6"/>
+    <rect x="20" y="280" width="100" height="50" rx="6"/>
+    <rect x="240" y="280" width="100" height="50" rx="6"/>
+    <rect x="710" y="280" width="100" height="50" rx="6"/>
+    <rect x="845" y="140" width="125" height="60" rx="6"/>
+   </g>
+   <g font-family="Inter,sans-serif" font-size="12.5" fill="currentColor" text-anchor="middle">
+    <text x="70" y="76">encoder</text><text x="70" y="94">(online)</text>
+    <text x="290" y="76">target enc.</text><text x="290" y="94">EMA, no grad</text>
+    <text x="470" y="76">target enc.</text><text x="470" y="94">EMA, no grad</text>
+    <text x="760" y="76">target enc.</text><text x="760" y="94">EMA, no grad</text>
+    <text x="70" y="175" font-size="15" fill="var(--co)">z₀</text>
+    <text x="290" y="175" font-size="15" fill="var(--co)">ẑ₁</text><text x="470" y="175" font-size="15" fill="var(--co)">ẑ₂</text><text x="760" y="175" font-size="15" fill="var(--co)">ẑ₈</text>
+    <text x="205" y="166">predictor</text><text x="205" y="182">+ a₀, h₀</text>
+    <text x="385" y="166">predictor</text><text x="385" y="182">+ a₁, h₁</text>
+    <text x="675" y="166">predictor</text><text x="675" y="182">+ a₇, h₇</text>
+    <text x="580" y="175" font-size="18">· · ·</text>
+    <text x="70" y="302">decoder</text><text x="70" y="318">76-d state</text>
+    <text x="290" y="302">decoder</text><text x="290" y="318">76-d state</text>
+    <text x="760" y="302">decoder</text><text x="760" y="318">76-d state</text>
+    <text x="907" y="165">VICReg on z₀:</text><text x="907" y="183">variance, covariance</text>
+   </g>
+   <g stroke="currentColor" stroke-width="1.5" fill="none">
+    <path d="M70 108V142" marker-end="url(#ar2)"/>
+    <path d="M94 170H146" marker-end="url(#ar2)"/><path d="M260 170H262" marker-end="url(#ar2)"/>
+    <path d="M314 170H326" marker-end="url(#ar2)"/><path d="M440 170H442" marker-end="url(#ar2)"/>
+    <path d="M730 170H732" marker-end="url(#ar2)"/>
+    <path d="M70 194V276" marker-end="url(#ar2)"/><path d="M290 194V276" marker-end="url(#ar2)"/><path d="M760 194V276" marker-end="url(#ar2)"/>
+    <path d="M784 170H841" marker-end="url(#ar2)" stroke-dasharray="3 3"/>
+   </g>
+   <g stroke="var(--co)" stroke-width="1.6" stroke-dasharray="5 4" fill="none">
+    <path d="M290 108V144"/><path d="M470 108V144"/><path d="M760 108V144"/>
+   </g>
+   <g font-family="Inter,sans-serif" font-size="12" fill="var(--co)">
+    <text x="298" y="130">match</text><text x="478" y="130">match</text><text x="768" y="130">match</text>
+   </g>
+   <g font-family="Inter,sans-serif" font-size="12" fill="currentColor">
+    <text x="130" y="232">open loop: ẑ feeds the next step, never re-encoded</text>
+    <text x="350" y="350" text-anchor="middle">decoder targets: true physical state from the simulator</text>
+   </g>
+  </svg></div>
+  <figcaption>Figure 2. Training one 8-step window. Only the first observation is encoded by the online encoder; the predictor runs
+  open-loop on its own outputs, so it learns from its own drift. Dashed boxes receive no gradient. h_t is the heightmap at the robot's
+  pose at step t.</figcaption>
+ </figure>
+
+ <div class="grid2">
+  <div>
+   <h3>The pieces</h3>
+   <p><b>Encoder.</b> A 3-layer MLP (width 512) over the observation, concatenated with a small CNN embedding of the heightmap
+   (two 3×3 stride-2 convolutions, 32 and 64 channels); the 256-d output is layer-normalised.</p>
+   <p><b>Predictor.</b> A residual step, layer-normalised so the latent keeps a fixed scale:</p>
+   <div class="eq">$$\hat z_{t+1} = \mathrm{LN}\big(\hat z_t + f_\phi(\hat z_t, a_t, h_t)\big),\qquad \hat z_0 = z_0 = \mathrm{enc}_\phi(o_0).$$</div>
+   <p><b>Target encoder.</b> An exponential moving average of the online encoder, $\bar\phi \leftarrow 0.995\,\bar\phi + 0.005\,\phi$, with no
+   gradient through it. A target that moves slowly cannot collapse together with the predictor.</p>
+   <p><b>Decoder.</b> A 2-layer head from any latent to 76 physical quantities in 10 groups: base linear and angular velocity, gyro,
+   gravity direction, joint angles, speeds and forces, foot velocities, foot heights and foot positions relative to the base.</p>
+  </div>
+  <div>
+   <h3>The loss</h3>
+   <p>With $\bar z_t = \mathrm{enc}_{\bar\phi}(o_t)$ and $m_t$ masking steps after an episode ended, the latent prediction loss is</p>
+   <div class="eq">$$\mathcal L_{\text{JEPA}} = \frac{1}{\sum m}\sum_{t=1}^{K} m_t\,\tfrac1D\lVert \hat z_t - \operatorname{sg}(\bar z_t)\rVert^2,\quad K=8.$$</div>
+   <p>VICReg keeps each latent dimension alive and decorrelates them (batch statistics of $z_0$, $D=256$):</p>
+   <div class="eq">$$\mathcal L_{\text{var}} = \tfrac1D\textstyle\sum_j \max\!\big(0,\,1-\sqrt{\operatorname{Var}(z_{\cdot j})+\epsilon}\big),\qquad
+   \mathcal L_{\text{cov}} = \tfrac1D\sum_{i\ne j} C_{ij}^2.$$</div>
+   <p>The decoder is fitted on encoded and predicted latents, each quantity scaled by a nominal error $\sigma_k$ (Bryson's rule):</p>
+   <div class="eq">$$\mathcal L_{\text{dec}} = \Big\lVert \tfrac{\mathrm{dec}(z_t) - s_t}{\sigma}\Big\rVert^2 + \Big\lVert \tfrac{\mathrm{dec}(\hat z_t) - s_t}{\sigma}\Big\rVert^2 .$$</div>
+   <div class="eq">$$\mathcal L_{\text{WM}} = \mathcal L_{\text{JEPA}} + \mathcal L_{\text{var}} + 0.04\,\mathcal L_{\text{cov}} + \mathcal L_{\text{dec}} + \mathcal L_{\text{contact}} + \mathcal L_{r} + \mathcal L_{c}$$</div>
+   <p class="note">Contact, reward and continue heads are trained as auxiliary losses (weight 1 each). Imagination does not use the
+   learned reward or continue heads in our best agent: it computes both from the decoded state.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band zone" id="imag"><div class="wrap">
+ <h2>Imagination: the model moves, the terrain is looked up, the reward is computed</h2>
+ <p>From 1,024 replayed start states the model rolls 32 steps ahead under the current actor. At each step the latent is decoded into
+ physical quantities; the base pose is integrated from the decoded velocities; the heightmap and goal features are read at that pose
+ from the true terrain; and the same reward function the simulator uses scores the step. The model only has to predict the robot.</p>
+ <figure>
+  <div class="scroll"><svg viewBox="0 0 980 330" style="min-width:680px" role="img" aria-label="One imagined step: latent is decoded to physical state, pose is integrated, terrain and goal features are looked up at the pose, reward and soft termination are computed analytically, the actor reads the decoded state and outputs an action that the predictor uses for the next latent. Gradients of the return flow backwards along the same path.">
+   <defs><marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker>
+   <marker id="ar3c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--warn)"/></marker></defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.6">
+    <circle cx="70" cy="120" r="26" stroke="var(--co)" stroke-width="2.4"/>
+    <rect x="140" y="95" width="120" height="50" rx="6"/>
+    <rect x="300" y="30" width="130" height="50" rx="6"/>
+    <rect x="300" y="160" width="130" height="50" rx="6"/>
+    <rect x="480" y="30" width="150" height="50" rx="6"/>
+    <rect x="480" y="160" width="150" height="50" rx="6"/>
+    <rect x="680" y="95" width="120" height="50" rx="6"/>
+    <circle cx="900" cy="120" r="26" stroke="var(--co)" stroke-width="2.4"/>
+   </g>
+   <g font-family="Inter,sans-serif" font-size="12.5" fill="currentColor" text-anchor="middle">
+    <text x="70" y="125" font-size="15" fill="var(--co)">ẑₜ</text>
+    <text x="200" y="116">decoder</text><text x="200" y="133">velocities, joints…</text>
+    <text x="365" y="51">integrate pose</text><text x="365" y="68">pₜ, ψₜ from v, ω</text>
+    <text x="365" y="181">actor π(xₜ)</text><text x="365" y="198">decoded state + goal</text>
+    <text x="555" y="51">terrain lookup at pₜ</text><text x="555" y="68">heightmap hₜ, goal feats</text>
+    <text x="555" y="181">reward rₜ, soft</text><text x="555" y="198">termination cₜ (analytic)</text>
+    <text x="740" y="116">predictor</text><text x="740" y="133">f(ẑₜ, aₜ, hₜ)</text>
+    <text x="900" y="125" font-size="15" fill="var(--co)">ẑₜ₊₁</text>
+   </g>
+   <g stroke="currentColor" stroke-width="1.5" fill="none">
+    <path d="M96 120H136" marker-end="url(#ar3)"/>
+    <path d="M260 110L296 62" marker-end="url(#ar3)"/><path d="M260 130L296 178" marker-end="url(#ar3)"/>
+    <path d="M430 55H476" marker-end="url(#ar3)"/>
+    <path d="M555 80V156" marker-end="url(#ar3)"/>
+    <path d="M430 185H476" marker-end="url(#ar3)"/>
+    <path d="M630 55L676 108" marker-end="url(#ar3)"/>
+    <path d="M430 200C560 250 640 200 690 145" marker-end="url(#ar3)"/>
+    <path d="M800 120H870" marker-end="url(#ar3)"/>
+    <path d="M480 45C440 10 400 10 380 28" stroke-dasharray="3 3" marker-end="url(#ar3)"/>
+   </g>
+   <g font-family="Inter,sans-serif" font-size="12" fill="currentColor">
+    <text x="628" y="242">action aₜ</text>
+    <text x="398" y="14">goal, heightmap → actor input</text>
+   </g>
+   <path d="M900 280H70" stroke="var(--warn)" stroke-width="2" fill="none" stroke-dasharray="7 5" marker-end="url(#ar3c)"/>
+   <text x="485" y="304" text-anchor="middle" font-family="Inter,sans-serif" font-size="13" fill="var(--warn)">backward pass: ∂(return)/∂aₜ flows through the predictor, decoder, pose integration and terrain lookup</text>
+  </svg></div>
+  <figcaption>Figure 3. One of 32 imagined steps. Everything in the forward path is differentiable, including the terrain lookup
+  (interpolated heights) and the termination (a product of sigmoids). The orange arrow is what the policy update uses.</figcaption>
+ </figure>
+ <div class="grid2">
+  <div>
+   <h3>Pose, terrain and soft termination</h3>
+   <p>With decoded body velocity $v^b_t$, gravity direction $g^b_t$ and yaw rate $\omega_t$:</p>
+   <div class="eq">$$p_{t+1} = p_t + R(\psi_t, g^b_t)\,v^b_t\,\Delta t,\qquad \psi_{t+1} = \psi_t + \omega_t\,\Delta t,\qquad \Delta t = 0.02\,\text{s}.$$</div>
+   <p>Termination is replaced by a smooth survival probability, so falling has a gradient (tilt, belly height $h_b$ above the terrain
+   under the base):</p>
+   <div class="eq">$$c_t = \sigma\!\Big(\tfrac{-g^b_{z} - \cos\theta_{\max}}{0.03}\Big)\,\sigma\!\Big(\tfrac{h_b - h_{\min}}{0.02}\Big).$$</div>
+  </div>
+  <div>
+   <h3>Why compute rather than learn the reward</h3>
+   <p>If the reward came from a learned head, the policy could improve imagined return by finding states where that head is wrong.
+   Computed from the decoded state, real and imagined rewards differ only through the model's prediction error. We measure that gap
+   directly as the ratio of imagined to real reward per step along the same policy: 1.04 for our decoded-input agent, 1.17 for the
+   latent-input control. TGI's ablation shows the same idea for terrain: removing the looked-up terrain features from its model drops
+   success from 86.5% to 15.8%.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band" id="policy"><div class="wrap">
+ <h2>The policy update: gradients as regression targets</h2>
+ <div class="grid2">
+  <div>
+   <h3>Critic: $\lambda$-returns</h3>
+   <p>Along each imagined rollout the critic regresses the $\lambda$-return, computed backwards from a slow target critic $\bar V$:</p>
+   <div class="eq">$$R^\lambda_t = r_t + \gamma\,c_t\big[(1-\lambda)\,\bar V(x_{t+1}) + \lambda R^\lambda_{t+1}\big],\quad R^\lambda_H=\bar V(x_H),$$</div>
+   <div class="eq">$$\mathcal L_V = \big(V(x_t) - \operatorname{sg}(R^\lambda_t)\big)^2,\qquad \gamma=0.99,\;\lambda=0.95,\;H=32.$$</div>
+   <p>The interactive figure shows how much weight each $n$-step return gets: $\lambda$ trades trust in the critic (left) against
+   trust in the imagined rewards (right).</p>
+   <div class="ctl">
+    <label for="lam">λ <input id="lam" type="range" min="0" max="1" step="0.01" value="0.95"> <span id="lamv">0.95</span></label>
+    <label for="gam">γ <input id="gam" type="range" min="0.9" max="1" step="0.005" value="0.99"> <span id="gamv">0.990</span></label>
+   </div>
+   <svg id="lw" role="img" aria-label="Weight of each n-step return inside the lambda-return over a 32-step horizon"></svg>
+   <p class="note" id="lwn"></p>
+  </div>
+  <div>
+   <h3>Actor: a PODS-style step</h3>
+   <p>Add a zero perturbation $\delta_t$ to every imagined action and differentiate the normalised, survival-weighted return with
+   respect to it. The gradient flows through the whole rollout, including the actor's later decisions:</p>
+   <div class="eq">$$g_t = \frac{\partial}{\partial \delta_t}\Big[-\tfrac{1}{\max(1,S)}\textstyle\sum_t w_t R^\lambda_t\Big]_{\delta=0},\qquad w_t=\prod_{k<t}\gamma c_k,$$</div>
+   <p>where $S$ is the 5–95th percentile spread of returns. Each rollout's gradient is clipped at 3× the batch median, then turned
+   into a target action one fixed step away:</p>
+   <div class="eq">$$a^\star_t = \operatorname{clip}\!\Big(a_t - \eta\,\frac{g_t}{\operatorname{rms}(g)},\,-1,\,1\Big),\qquad \eta = 0.05.$$</div>
+   <p>The actor regresses onto these targets for 4 minibatch steps, plus, after iteration 3,000, a pull towards a very slow copy
+   $\bar\theta$ of itself (EMA rate 0.9999):</p>
+   <div class="eq">$$\mathcal L_\pi = \textstyle\sum_t w_t\Big[\lVert \tanh\mu_\theta(x_t) - a^\star_t\rVert^2 + c\,\lVert \tanh\mu_\theta(x_t) - \tanh\mu_{\bar\theta}(x_t)\rVert^2\Big],\quad c = 0.1.$$</div>
+   <p class="note">Normalising by rms(g) fixes the step in action space whatever the gradient's scale, which varies by orders of
+   magnitude across states on contact-rich terrain. Original PODS uses a line search and no critic; this version is ours.</p>
+  </div>
+ </div>
+</div></section>
+
+<section class="band zone" id="input"><div class="wrap grid2">
+ <div>
+  <h2>What the policy reads matters more than most training changes</h2>
+  <p>Every agent's encoder reads the same privileged observation, so the latent holds the same information as the exact state. Yet a
+  policy reading the latent does worst, and reading the decoded state closes about half the gap to exact simulator state. Our reading:
+  the latent's coordinates move as the encoder trains, so a policy reading it chases a moving input, while decoded quantities keep
+  their physical meaning in real and imagined steps alike. We have not isolated this.</p>
+  <figure>
+   <svg viewBox="0 0 520 170" role="img" aria-label="Three policy inputs: the latent z, the decoded state dec of z, and the exact simulator state.">
+    <g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
+     <circle cx="40" cy="40" r="20" fill="none" stroke="var(--co)" stroke-width="2"/><text x="40" y="45" text-anchor="middle" fill="var(--co)">z</text>
+     <text x="80" y="36" font-weight="600">latent</text><text x="80" y="54">256 numbers whose meaning drifts</text>
+     <rect x="20" y="76" width="40" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><text x="40" y="95" text-anchor="middle">dec</text>
+     <text x="80" y="88" font-weight="600">decoded state (D2)</text><text x="80" y="104">velocities, joints, feet: fixed meaning</text>
+     <rect x="20" y="124" width="40" height="28" rx="4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 3"/><text x="40" y="143" text-anchor="middle">sim</text>
+     <text x="80" y="136" font-weight="600">exact state (diagnostic only)</text><text x="80" y="152">not allowed for real results</text>
+    </g>
+   </svg>
+  </figure>
+ </div>
+ <div>
+  <h3 style="margin-top:0">Held-out success by policy input (seed 7, 6k iterations)</h3>
+  <div class="bars" id="b-input"></div>
+  <h3>Main result (held-out, final checkpoint)</h3>
+  <div class="bars" id="b-main"></div>
+  <p class="note">Held-out = terrain seeds 1 and 2, same tile families, unseen layouts, 1,024 episodes each. Single seeds; the same
+  recipe varies 3–10 points across seeds.</p>
+ </div>
+</div></section>
+
+<section class="band" id="collapse"><div class="wrap">
+ <h2>The late collapse is the policy drifting, not the model forgetting</h2>
+ <p>Long runs without a trust region peak and then decline (in-run .857 at iteration 6,000, .588 at 11,500). Two explanations predict
+ different things. If the world model lost its ability to learn, the late model would fit data worse. If the policy drifted into
+ states the early model never saw, the late model would fit fine and the early model would fail on the late policy's data. We scored
+ both models on both policies' data:</p>
+ <div class="grid2">
+  <div class="scroll">
+   <table class="heat">
+    <thead><tr><th>World model</th><th>Data from</th><th>error @1</th><th>@8</th><th>@32</th></tr></thead>
+    <tbody id="t-cc"></tbody>
+   </table>
+   <p class="note">Decoded-state error in nominal units, D2 12k run, training terrain. Darker = worse.</p>
+  </div>
+  <div>
+   <p>The late model fits both datasets; only the early model on the late policy's data breaks down (4.67 at step 32). Between the
+   two checkpoints, actor weights grew 40% (world model 19%), terminations per step rose 7×, and dormant units stayed near zero. The
+   policy moves first; the model follows.</p>
+   <p>Optimiser changes only moved the collapse in time. A trust region towards a slow copy of the actor removed it on two of three
+   runs and slowed it on the third:</p>
+  </div>
+ </div>
+ <h3>Fixes for the collapse: best checkpoint vs end of training (held-out)</h3>
+ <div class="bars" id="b-fix"></div>
+ <p class="note">Each row: the light bar is the best checkpoint, the dark bar the final one. Muon and AdamW collapsed before the end, so
+ they have no final held-out number. 12k iterations, seed 8 unless stated.</p>
+</div></section>
+
+<section class="band zone" id="deploy"><div class="wrap">
+ <h2>The deployable student: what a real Go1 could run</h2>
+ <p>A real robot has no privileged block, no exact base velocity, no simulator heightmap and no exact goal position. The world model
+ and critic are only needed in training and may keep privileged inputs; only the actor must change. The student reads what a real
+ Go1 measures, with realistic faults.</p>
+ <figure>
+  <div class="scroll"><svg viewBox="0 0 980 250" style="min-width:680px" role="img" aria-label="Deployable student: proprioception history, odometry-based goal and a delayed noisy depth image feed the student network; the privileged teacher labels actions for DAgger.">
+   <defs><marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="currentColor"/></marker></defs>
+   <g fill="none" stroke="currentColor" stroke-width="1.6">
+    <rect x="20" y="20" width="230" height="54" rx="6"/><rect x="20" y="96" width="230" height="54" rx="6"/><rect x="20" y="172" width="230" height="58" rx="6" stroke="var(--co)" stroke-width="2.2"/>
+    <rect x="330" y="80" width="200" height="90" rx="8"/>
+    <rect x="620" y="20" width="200" height="60" rx="8" stroke-dasharray="5 4"/>
+    <rect x="620" y="150" width="200" height="60" rx="8"/>
+   </g>
+   <g font-family="Inter,sans-serif" font-size="12.5" fill="currentColor" text-anchor="middle">
+    <text x="135" y="43" font-weight="600">proprioception × 10 steps</text><text x="135" y="61">gyro, gravity, joints, last action</text>
+    <text x="135" y="119" font-weight="600">goal from odometry</text><text x="135" y="137">drifts like leg odometry</text>
+    <text x="135" y="195" font-weight="600" fill="var(--co)">depth image 87×58</text><text x="135" y="213">3 steps late, noise, holes</text>
+    <text x="430" y="115" font-weight="600">student network</text><text x="430" y="134">MLP + depth CNN</text><text x="430" y="152">→ 12 joint targets</text>
+    <text x="720" y="45" font-weight="600">privileged teacher</text><text x="720" y="63">D2A01 (.885) or PPO (.897)</text>
+    <text x="720" y="175" font-weight="600">robot acts</text><text x="720" y="193">student's action</text>
+   </g>
+   <g stroke="currentColor" stroke-width="1.5" fill="none">
+    <path d="M250 47L326 100" marker-end="url(#ar4)"/><path d="M250 123H326" marker-end="url(#ar4)"/><path d="M250 200L326 150" marker-end="url(#ar4)"/>
+    <path d="M530 140L616 172" marker-end="url(#ar4)"/>
+    <path d="M620 55C560 55 520 60 500 76" stroke-dasharray="4 3" marker-end="url(#ar4)"/>
+    <path d="M820 180C900 180 900 50 824 50" marker-end="url(#ar4)"/>
+   </g>
+   <g font-family="Inter,sans-serif" font-size="12" fill="currentColor">
+    <text x="540" y="46">labels the states</text><text x="540" y="62">the student visits</text>
+    <text x="870" y="120">teacher sees</text><text x="870" y="136">privileged state</text>
+   </g>
+  </svg></div>
+  <figcaption>Figure 4. DAgger distillation. The robot executes the teacher's action at first and the student's alone after the first third of
+  training (1,000 of 3,000 iterations), and the teacher labels every state the student reaches. Depth is rendered by MuJoCo Warp's batch ray-caster, 2,048 images
+  in about 3 ms.</figcaption>
+ </figure>
+ <div class="grid2">
+  <div>
+   <h3>Imitation: DAgger</h3>
+   <div class="eq">$$\mathcal L_{\text{DAgger}} = \mathbb E_{s\sim d_{\pi_{\text{student}}}}\big\lVert \pi_{\text{student}}(o^{\text{real}}_s) - \pi_{\text{teacher}}(s)\big\rVert^2$$</div>
+   <p>Training on the student's own state distribution is what avoids the compounding mistakes of plain behaviour cloning.</p>
+   <h3>Through imagination (P5)</h3>
+   <p>The Super Visual Mimic route: roll the frozen world model forward under the student, rebuild the student's inputs at every
+   imagined step (proprioception from the decoded state, depth rendered at the imagined pose), and push the student along the
+   gradient of imagined return, while keeping it close to the teacher:</p>
+   <div class="eq">$$\mathcal L_{\text{P5}} = \mathcal L_{\text{PODS}} + 0.1\,\lVert \pi_s(\hat o_t) - \pi_{\text{teacher}}(\hat x_t)\rVert^2 + \mathcal L_{\text{DAgger}}.$$</div>
+  </div>
+  <div>
+   <h3>Held-out success of deployable students</h3>
+   <div class="bars" id="b-dep"></div>
+   <p class="note">Orange: the bar to beat, PPO distilled into the same depth student. Depth matches a noisy heightmap; seeing the
+   terrain is worth about 10 points over the blind student.</p>
+  </div>
+ </div>
+ <h3>Why P5 fell short: the student's imagined inputs drift</h3>
+ <div class="grid2">
+  <div>
+   <p>Replaying the same actions in imagination and in the simulator from 512 real states, the depth image the student would see in
+   imagination drifts from the real one, driven by small heading and tilt errors (0.05 rad by step 8). The student's actions on
+   imagined inputs differ from its actions on real ones by 40–55% of their normal spread. The model is not being exploited: the
+   student's imagined reward (−.033) is <i>below</i> its real reward (.016). The update therefore optimises actions for views the
+   student never sees.</p>
+  </div>
+  <figure style="margin-top:0">
+   <svg id="drift" viewBox="0 0 460 230" role="img" aria-label="Depth view error and action change grow with imagined step: depth error 0.03 m at step 1 to 0.26 m at step 31."></svg>
+   <figcaption>Figure 5. Error between imagined and real student inputs by imagined step. Depth error in metres (blue); change in the
+   student's action, rms (dark).</figcaption>
+  </figure>
+ </div>
+</div></section>
+
+<section class="band" id="next"><div class="wrap grid2">
+ <div>
+  <h2>What is next</h2>
+  <p><b>1. P5 with an 8-step horizon.</b> Inputs are still close at step 8 (depth .14 m, actions .16 off). One flag, one run of
+  about 1.5 h on the CDS cluster; queued as <span class="tag">JOB=imag_h8</span>.</p>
+  <p><b>2. Ground the imagined camera.</b> Predict or correct heading and tilt so the rendered view stays close to the real one.</p>
+  <p><b>3. Co-train the world model on the student's data</b>, as Super Visual Mimic does; lower priority, since exploitation is
+  ruled out.</p>
+  <p>Win condition for the deployable phase: the imagination-trained student at or above .823 held-out on two seeds.</p>
+ </div>
+ <div>
+  <h3 style="margin-top:0">Caveats that travel with every number here</h3>
+  <p>Every arm is one seed. The best agent's recipe failed on a second seed (.605 final), so .885 is "achievable", not expected.
+  "Best" checkpoints are chosen on training-terrain evaluations. Stepping stones are near zero for every agent, PPO included. All
+  results are in simulation.</p>
+  <p class="note">Sources: docs/RESULTS.md, docs/PLAN_DEPLOY.md and the code in jpw/ (agent.py, models.py, goal_task.py, student.py,
+  student_imag.py). The full write-up with references is docs/paper/main.tex.</p>
+ </div>
+</div></section>
+
+<footer class="band zone"><div class="wrap">jepa-parkour-wm · explainer for the write-up · equations rendered with KaTeX</div></footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+try{renderMathInElement(document.body,{delimiters:[{left:"$$",right:"$$",display:true},{left:"$",right:"$",display:false}],throwOnError:false})}catch(e){}
+
+const bars=(id,rows,max=1)=>{$(id).innerHTML=rows.map(r=>`<div class="row"><span>${r[0]}</span><div class="track"><div class="fill ${r[2]||''}" style="width:${(r[1]/max*100).toFixed(1)}%"></div></div><span class="val">${r[1].toFixed(3).replace(/^0/,'')}</span></div>`).join('')};
+bars('b-input',[['latent z (control)',.745],['latent + decoded state',.500],['decoded state (D2)',.783,'hi'],['exact state, decoder-only latent',.811],['exact state, JEPA latent',.822]]);
+bars('b-main',[['PPO, 221M steps',.897,'bar'],['JEPA D2A01, 49M steps',.885,'hi'],['D2A01 + tile prior',.853],['mimic, physical-state model',.778],['JEPA, latent input',.745]]);
+bars('b-dep',[['PPO teacher → depth student',.823,'bar'],['D2A01 → noisy heightmap',.750],['D2A01 → depth (DAgger)',.750,'hi'],['depth, through imagination (P5)',.711],['blind (no terrain)',.642]]);
+
+const fx=[['none (Adam)',.850,.545],['Muon',.879,null],['AdamW, weight decay 0.1',.761,null],['trust region 1.0',.720,.700],['trust region 0.1',.878,.885],['trust region 0.1, seed 7',.750,.605],['trust region 0.1 + tile prior',.856,.853]];
+$('b-fix').innerHTML=fx.map(r=>`<div class="row"><span>${r[0]}</span><div class="track" style="position:relative"><div class="fill" style="width:${r[1]*100}%"></div>${r[2]==null?'':`<div class="fill hi" style="position:absolute;left:0;top:7px;height:6px;width:${r[2]*100}%"></div>`}</div><span class="val">${r[2]==null?'—':r[2].toFixed(3).replace(/^0/,'')}</span></div>`).join('');
+
+const cc=[['early','early policy',1.48,2.21,2.81],['early','late policy',1.84,3.06,4.67],['late','early policy',1.44,2.38,3.06],['late','late policy',1.51,2.29,3.14]];
+const shade=v=>`background:color-mix(in srgb,var(--co) ${Math.round(Math.min(1,(v-1.3)/3.4)*70)}%,transparent);${v>3.6?'color:#fff':''}`;
+$('t-cc').innerHTML=cc.map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td>${r.slice(2).map(v=>`<td class="n" style="${shade(v)}">${v.toFixed(2)}</td>`).join('')}</tr>`).join('');
+
+const NS='http://www.w3.org/2000/svg';
+const lw=$('lw');
+const drawL=()=>{
+ const lam=+$('lam').value,gam=+$('gam').value,H=32,W=lw.clientWidth||400,h=150,pad=24;
+ $('lamv').textContent=lam.toFixed(2);$('gamv').textContent=gam.toFixed(3);
+ const w=[];for(let n=1;n<=H;n++)w.push(n<H?(1-lam)*lam**(n-1):lam**(H-1));
+ const mx=Math.max(...w),bw=(W-pad)/H;
+ lw.setAttribute('viewBox',`0 0 ${W} ${h}`);
+ let s='';w.forEach((v,i)=>{const bh=(h-36)*v/mx;s+=`<rect x="${pad+i*bw+1}" y="${h-22-bh}" width="${Math.max(1,bw-2)}" height="${bh}" fill="var(--co)" opacity="${i==H-1?1:.75}"/>`});
+ s+=`<text x="${pad}" y="${h-6}" font-size="12" fill="currentColor">1-step</text><text x="${W-2}" y="${h-6}" font-size="12" text-anchor="end" fill="currentColor">32-step (all imagined rewards)</text>`;
+ lw.innerHTML=s;
+ const eff=1/(1-gam);
+ $('lwn').textContent=`Mean bootstrap length ${(w.reduce((a,v,i)=>a+v*(i+1),0)).toFixed(1)} steps. With γ = ${gam.toFixed(3)} a reward ${Math.round(eff)} steps ahead is weighted by about e⁻¹ (effective horizon ${eff.toFixed(0)} steps).`;
+};
+$('lam').addEventListener('input',drawL);$('gam').addEventListener('input',drawL);
+const ro=new ResizeObserver(drawL);ro.observe(lw);
+
+const dv=$('drift');
+const steps=[1,4,8,16,31],dep=[.031,.068,.139,.231,.258],act=[.085,.15,.16,.19,.225];
+const drawD=()=>{
+ const W=460,H=230,l=46,r=16,t=16,b=36,X=s=>l+(s-1)/30*(W-l-r),Y=v=>t+(1-v/.3)*(H-t-b);
+ let s='';
+ [0,.1,.2,.3].forEach(v=>{s+=`<line x1="${l}" x2="${W-r}" y1="${Y(v)}" y2="${Y(v)}" stroke="currentColor" opacity=".15"/><text x="${l-8}" y="${Y(v)+4}" font-size="12" text-anchor="end" fill="currentColor">${v.toFixed(1)}</text>`});
+ steps.forEach(st=>{s+=`<text x="${X(st)}" y="${H-14}" font-size="12" text-anchor="middle" fill="currentColor">${st}</text>`});
+ s+=`<text x="${(W+l)/2}" y="${H-1}" font-size="12" text-anchor="middle" fill="currentColor">imagined step</text>`;
+ const path=(ys,c,w)=>`<polyline fill="none" stroke="${c}" stroke-width="${w}" points="${steps.map((st,i)=>X(st)+','+Y(ys[i])).join(' ')}"/>`+steps.map((st,i)=>`<circle cx="${X(st)}" cy="${Y(ys[i])}" r="3.5" fill="${c}"/>`).join('');
+ s+=path(dep,'var(--co)',2.5)+path(act,'currentColor',1.8);
+ s+=`<text x="${X(31)-4}" y="${Y(.258)-10}" font-size="12.5" text-anchor="end" fill="var(--co)">depth error, m</text><text x="${X(31)-4}" y="${Y(.225)+20}" font-size="12.5" text-anchor="end" fill="currentColor">action change</text>`;
+ s+=`<line x1="${X(8)}" x2="${X(8)}" y1="${t}" y2="${H-b}" stroke="var(--warn)" stroke-dasharray="4 3"/><text x="${X(8)+5}" y="${t+10}" font-size="12" fill="var(--warn)">H = 8 (next run)</text>`;
+ dv.innerHTML=s;
+};
+drawD();
+}
+</script>
+</body>
+</html>
