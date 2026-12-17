@@ -119,3 +119,16 @@ held-out (1024 ep):
 training log (imag_rew per step / dagger loss): it0 -.018/.215  it25 -.130/.526  it50 .074/.512  it100 .732/.619  it250 .180/.542
  it500 .346/.579  it750 .298/.534  it1000 .346/.535  it1500 .252/.582  it1975 .295/.521
 32-step run for comparison: it0 .042/.212  it250 .155/.553  it500 .280/.531  it1000 .199/.563  it1975 .173/.556
+
+=== diagnostic on student_imag_depth_h8_seed0 ckpt_final (mahamathi job 87621, tools/student_imag_check.py) ===
+A. open loop, same actions, 512 states, 32 steps (masked after real episode ends)
+step  xy_drift_m  yaw_err_rad  gyro_err/spread  gravity_err/spread  jpos_err/spread  jvel_err/spread  goal_err  terrain_mae  student_act_rms
+   1       0.002        0.009            0.17            0.18            0.15            0.34     0.009        0.032            0.079
+   4       0.008        0.026            0.29            0.23            0.24            0.37     0.023        0.072            0.150
+   8       0.017        0.053            0.34            0.32            0.27            0.38     0.042        0.135            0.162
+  16       0.042        0.089            0.40            0.45            0.33            0.43     0.065        0.214            0.199
+  31       0.110        0.146            0.46            0.61            0.37            0.42     0.107        0.273            0.220
+reference: student action spread over states (rms) 0.413; real reward per step 0.004, imagined (same actions) -0.017
+B. closed loop over 32 steps: reward per step (alive-masked), imagined vs real
+student  real 0.001  imagined -0.115  ratio -147.47  real survival 0.848  imagined continue 0.912
+teacher  real 0.024  imagined 0.054  ratio 2.23  real survival 0.885  imagined continue 0.943

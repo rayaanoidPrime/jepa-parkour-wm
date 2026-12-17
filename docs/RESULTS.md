@@ -208,10 +208,13 @@ its own (out-of-distribution) states, or learning from imagined inputs that diff
 **P5 with an 8-step horizon (2026-12-17) is no better: .713 best / .688 final held-out**, the same as the 32-step run (.711 / .695)
 and below its DAgger start (.750). So shortening the horizon, which keeps the imagined inputs closer to the real ones, does not fix
 P5. Per tile (best, seed 1/2): stairs_up .51/.62, climb_up .54/.59, stairs_down .68/.71, boxes .83/.77, gap .64/.64.
-The training log shows the imagined reward per step rising from -.02 at iteration 0 to .25-.35 from iteration 100 on (the 32-step
-run: .04 to .15-.28), about ten times the teacher's real reward per step (.029 in the diagnostic), while real success falls. The
-diagnostic below measured only the *starting* student; this suggests the student learns to exploit the frozen model during training.
-Check pending: `tools/student_imag_check.py` on this run's final checkpoint (mahamathi job 87621).
+The training log's imagined reward per step rises from -.02 to .25-.35, but that is averaged over replayed states from whole
+episodes, including the last 4 s where the goal terms switch on, so it is not comparable with the diagnostic's mid-episode numbers.
+**Diagnostic on this run's final checkpoint (job 87621) still rules out exploitation:** closed loop, the student's imagined reward per
+step is -.115 against .001 real (teacher: .054 vs .024); its real reward fell from .016 (DAgger start) to .001. Input drift is
+unchanged (depth MAE .135 m at step 8, .273 at 31; student action change .16 at step 8, spread .41). Reading: the model is
+pessimistic about the student, and following the imagined-return gradient moves the student away from the teacher (DAgger loss stays
+~.5) without improving real behaviour. Neither a shorter horizon nor exploitation explains P5's failure.
 
 **Diagnostic (`tools/student_imag_check.py`, 512 real mid-episode states, 32 steps) rules out exploitation and points at the inputs:**
 
