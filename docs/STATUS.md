@@ -70,6 +70,8 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
   P5 diagnostic 2026-12-17 (`tools/student_imag_check.py`, RESULTS section 3): not exploitation (student imagined reward −.033 vs real
   .016); the student's imagined inputs drift (depth view ~.14 m off by step 8, actions moved 40-55% of their spread). Proposed next:
   P5 with horizon 8 (`--set horizon=8`), then grounding the imagined camera pose; co-training the world model is lower priority.
+  **Running 2026-12-17:** mahamathi job 87589 (`JOB=imag_h8`, run `student_imag_depth_h8_seed0`, cn4 A6000), synced to HF.
+- **Explainer:** `docs/paper/explainer.html` (diagrams + equations of the whole method; also a private claude.ai artifact).
 
 ## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
 - **AMD** `ssh iisc_amd`, repo `~/jpw_baselines`, venv `~/venvs/jpw` (has `huggingface_hub`, can pull checkpoints from HF itself);
