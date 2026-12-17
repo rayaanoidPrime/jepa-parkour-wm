@@ -180,6 +180,7 @@ velocity, no command), goal features from a drifting odometry estimate, and terr
 | noisy depth image, rerun on mahamathi (same seed, other GPU) | .002 .094 .537 .648 .727 .719 .746 .730 .746 .740 **.770** .766 | .757 / .741 (.749) | .757 / .742 (**.750**) |
 | **P6: noisy depth image, PPO teacher** (.897) | .271 .623 .775 .801 .820 .820 .822 .826 .824 .830 **.834** .830 | .816 / .829 (**.823**) | .818 / .818 (.818) |
 | **P5: depth student through imagination** (from the rerun above; frozen D2A01 world model, critic, teacher) | .727 .725 **.756** .682 .750 .721 .754 .703 (every 250 of 2000 it) | .711 / .711 (.711) | .691 / .699 (.695) |
+| **P5, horizon 8** (`student_imag_depth_h8_seed0`, mahamathi job 87589, same start and settings except `horizon=8`) | .736 .721 .711 .744 .740 .740 .732 .680 | .709 / .718 (**.713**) | .691 / .685 (.688) |
 
 Per tile, held-out final, mean of the two seeds (teacher D2A01 for reference):
 
@@ -203,6 +204,14 @@ D2A01-teacher students do well (.71-.79): the two teachers' students fail on opp
 Its in-run evals wander between .68 and .76 with no trend, while the imagined reward per step rises from .04 to .15-.29 and real
 success under the same noise stays flat (.42-.46): the student is likely exploiting the frozen world model / teacher critic on
 its own (out-of-distribution) states, or learning from imagined inputs that differ from the real ones.
+
+**P5 with an 8-step horizon (2026-12-17) is no better: .713 best / .688 final held-out**, the same as the 32-step run (.711 / .695)
+and below its DAgger start (.750). So shortening the horizon, which keeps the imagined inputs closer to the real ones, does not fix
+P5. Per tile (best, seed 1/2): stairs_up .51/.62, climb_up .54/.59, stairs_down .68/.71, boxes .83/.77, gap .64/.64.
+The training log shows the imagined reward per step rising from -.02 at iteration 0 to .25-.35 from iteration 100 on (the 32-step
+run: .04 to .15-.28), about ten times the teacher's real reward per step (.029 in the diagnostic), while real success falls. The
+diagnostic below measured only the *starting* student; this suggests the student learns to exploit the frozen model during training.
+Check pending: `tools/student_imag_check.py` on this run's final checkpoint (mahamathi job 87621).
 
 **Diagnostic (`tools/student_imag_check.py`, 512 real mid-episode states, 32 steps) rules out exploitation and points at the inputs:**
 
