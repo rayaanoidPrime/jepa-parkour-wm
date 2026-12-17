@@ -223,6 +223,13 @@ The world model, critic and reward are only needed during training and may keep 
 deployable. Following SVM \citep{svm}, we plan a depth-plus-proprioception student trained through the same world model: depth is
 ray-cast from the imagined pose on the known heightfield (no gradient through the renderer), the student shares the action head with
 the privileged policy and is pulled towards its latent. A distilled depth student and a PPO-teacher depth student serve as baselines.
+
+\textbf{First results} (held-out success, DAgger distillation of the D2A01 teacher, 3 steps of sensor latency, drifting odometry):
+a blind student (proprioception only) reaches .642, a noisy-heightmap student .750 and a noisy-depth student .750; distilling PPO into
+the same depth student gives .823, the deployable bar. A first student trained through imagination from the depth student reaches .711.
+A diagnostic rules out exploitation of the frozen model (the student's imagined reward is below its real reward); instead its imagined
+inputs drift from the real ones (the rendered depth is about 14\,cm off after 8 steps, driven by heading and tilt errors), so the update
+optimises actions for inputs it never sees. Shorter horizons and a better-grounded imagined camera pose are the next steps.
 Plan and milestones: \texttt{docs/PLAN\_DEPLOY.md}.
 
 \section{Conclusion}

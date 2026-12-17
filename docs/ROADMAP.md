@@ -1,4 +1,4 @@
-# Roadmap (updated 2026-12-16)
+# Roadmap (updated 2026-12-17)
 
 Current state: `docs/STATUS.md`. Numbers: `docs/RESULTS.md`. The experiment-by-experiment roadmap of 2026-12-13..16 (arms D2 to D2A01T)
 is in `docs/archive/status_log_2026-12-16.md` and RESULTS 2.2.
@@ -20,6 +20,8 @@ Loose ends (do when a GPU is free; none blocks Phase B):
 2. **Deployable policy:** `docs/PLAN_DEPLOY.md` (P1, P2 and the P3/P4 code done 2026-12-16: `jpw/depth.py`, `jpw/student.py`). Order: P0 (= A-eval), P1 depth renderer, P2 observation plumbing (no GPU) -> P3 bounds
    (blind / noisy-heightmap students) -> P4 depth student by distillation -> P6 deployable PPO baseline -> P5 depth student trained
    through imagination (SVM route) -> P8 robustness. P7 (= A-wm, A-probe) alongside.
+   Status 2026-12-17: P3/P4/P6 done (blind .642, heightmap .750, depth .750, PPO-teacher depth .823 = the bar). P5 first config .711;
+   diagnostic says imagined student inputs drift (not exploitation). Next: P5 horizon 8, then a grounded imagined camera pose.
 
 ## Rules
 One seed per arm, second seed only if promising; ask before launching training; one overwritten checkpoint per run; HF token per

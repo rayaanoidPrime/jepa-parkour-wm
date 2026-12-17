@@ -67,6 +67,9 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
   cluster (NVIDIA, `ssh mahamathi`, repo `~/jpw`, venv `~/venvs/depth` with Warp's CUDA 12 wheel: the PyPI wheel needs a CUDA 13
   driver, the nodes have 12.4): Results (RESULTS section 3): P6 (PPO teacher -> depth
   student) **.823**, D2A01-teacher depth student .750, P5 (imagination, first config) .711. All synced to HF. No jobs running.
+  P5 diagnostic 2026-12-17 (`tools/student_imag_check.py`, RESULTS section 3): not exploitation (student imagined reward −.033 vs real
+  .016); the student's imagined inputs drift (depth view ~.14 m off by step 8, actions moved 40-55% of their spread). Proposed next:
+  P5 with horizon 8 (`--set horizon=8`), then grounding the imagined camera pose; co-training the world model is lower priority.
 
 ## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
 - **AMD** `ssh iisc_amd`, repo `~/jpw_baselines`, venv `~/venvs/jpw` (has `huggingface_hub`, can pull checkpoints from HF itself);
@@ -74,4 +77,6 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
 - **molab sandboxes**: ephemeral (every one so far was reclaimed, HTTP 410). Build a fresh repo/venv (`/marimo/jpwN`, `/marimo/veN`;
   pre-existing `/marimo/jpw*`, `ve*` are broken root-owned leftovers). Max 3 GPU processes. Stagger launches (menagerie clone race).
   Always run `tools/sync_to_hf.py` beside training (412 clashes between two syncs are harmless).
-- sb-44ea1faca192f026 live as of 2026-12-16 (repo `/marimo/jpw9`, venv `/marimo/ve9`; no HF token stored there; nothing running).
+- No sandbox live (sb-44ea reclaimed 2026-12-16).
+- **CDS mahamathi** `ssh mahamathi` (key login), repo `~/jpw`, venv `~/venvs/depth` (Warp `+cu12` wheel), HF token `~/.hf_token`;
+  2 jobs per user, partition `long` (A6000, 2 days); job script `slurm/cds_student.sbatch`; `/tmp` is node-local.
