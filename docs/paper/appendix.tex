@@ -65,7 +65,77 @@ PWM \citep{pwm} and LuBan \citep{luban} (skim; the closest latent-model and quad
 \paragraph{What ``expert'' means here.} After this path you should be able to: derive both policy-gradient estimators and say which
 failure each has on contact-rich tasks; explain why a JEPA needs an anti-collapse mechanism and pick one; predict where an imagined
 rollout will be wrong (compounding error, exploitation, input drift) and design a measurement for it; and explain why every
-deployable locomotion policy in the literature passes through a privileged teacher.
+deployable locomotion policy in the literature passes through a privileged teacher. Reading alone does not get you there: Appendix~\ref{app:beyond}
+lists the hands-on work and the remaining areas.
+
+\section{Beyond reading: what else expertise takes}\label{app:beyond}
+The reading path gives the vocabulary, the core ideas and the map of this field: enough to follow and review any paper in it.
+It is not enough on its own. Intuition for why a gradient explodes, a latent collapses or an imagined rollout misleads a policy
+comes from building these systems and watching them fail. This appendix lists what the reading path leaves out.
+
+\subsection{Hands-on exercises in this repository}
+Each exercise takes a few hours to a day; the scripts named are in the repository.
+\begin{enumerate}
+\item \textbf{$\lambda$-returns by hand.} Re-derive Eq.~\ref{eq:lambda}, then check it against \texttt{lambda\_returns} in
+\texttt{jpw/agent.py} on a hand-made 5-step example, including a termination ($c_t=0$) in the middle.
+\item \textbf{Gradient variance vs horizon.} On a toy system (a pendulum, or the Go1 on flat ground), estimate the gradient of the
+return with respect to the actions by backpropagating through 1, 8, 32 and 64 steps of the learned model, and plot the gradient
+norm and its spread across start states. Then repeat with the likelihood-ratio estimator. You should see the trade-off of
+Section~\ref{sec:pg} directly.
+\item \textbf{Watch collapse happen.} Train the world model with the VICReg terms off
+(\texttt{python -m jpw.train --set wm.var\_coef=0 wm.cov\_coef=0}, short run) and watch the logged effective rank
+(\texttt{wm/erank}) and variance share (\texttt{wm/var\_share}) fall compared with a default run.
+\item \textbf{Reproduce the two diagnostics.} Rerun \texttt{tools/collapse\_check.py} (Section~\ref{sec:collapse}) and
+\texttt{tools/student\_imag\_check.py} (Section~\ref{sec:deploy}) and explain every number in their output before reading our
+interpretation.
+\item \textbf{Predict, then run.} Before the next experiment (for example the deployable student trained through imagination with
+an 8-step horizon instead of 32), write down what you expect and why; compare with the result. Being right for the right reasons,
+and able to explain the misses, is the clearest sign of expertise.
+\end{enumerate}
+
+\subsection{Robotics fundamentals}
+The primer treats the robot as a black box with a PD interface. Experts know what is inside: rigid-body dynamics, kinematics, how a
+simulator resolves contact, and why legged gaits look the way they do.
+\begin{itemize}
+\item Russ Tedrake, \emph{Underactuated Robotics} (MIT course notes, free): \url{https://underactuated.mit.edu/}. Read
+Ch.~4 ``Simple Models of Walking and Running'' (\url{https://underactuated.mit.edu/simple_legs.html}) and Ch.~5 ``Highly-articulated
+Legged Robots'' (\url{https://underactuated.mit.edu/humanoids.html}).
+\item MuJoCo documentation, ``Computation'' (\url{https://mujoco.readthedocs.io/en/stable/computation/index.html}): how MuJoCo
+models soft contact and constraints, which is what our simulator and its gradients are made of.
+\end{itemize}
+
+\subsection{Optimal control and planning}
+The main alternative to learning a policy is to plan at run time with a model: model-predictive control (MPC), iterative LQR and
+sampling planners such as CEM and MPPI (used by TD-MPC2 and V-JEPA~2). Knowing them tells you what a learned policy must beat.
+\begin{itemize}
+\item Tedrake, Ch.~8 ``Linear Quadratic Regulators'' (\url{https://underactuated.mit.edu/lqr.html}) and Ch.~10 ``Trajectory
+Optimization'' (\url{https://underactuated.mit.edu/trajopt.html}).
+\item Ben Recht's ``An Outsider's Tour of RL'' (Section~\ref{sec:rl}) frames RL against these control baselines.
+\end{itemize}
+
+\subsection{Experimental rigour}
+Most of our results are single seeds, and seeds of the same recipe differ by 3--10 points (Section~\ref{sec:limits}). Experts
+know how to report RL results honestly: how many seeds, which statistics, which confidence intervals.
+\begin{itemize}
+\item Henderson et al., ``Deep Reinforcement Learning that Matters'' \citep{henderson} (\url{https://arxiv.org/abs/1709.06560}):
+how seeds, implementations and hyperparameters change conclusions.
+\item Agarwal et al., ``Deep Reinforcement Learning at the Edge of the Statistical Precipice'' \citep{precipice}
+(\url{https://arxiv.org/abs/2108.13264}) and its library \texttt{rliable} (\url{https://github.com/google-research/rliable}):
+interquartile means and bootstrap confidence intervals for few-seed results.
+\end{itemize}
+
+\subsection{Sim-to-real practice}
+Latency, actuator models, state estimation and the failures that only appear on hardware are learned on a robot. The closest
+substitutes are the groups that publish their hardware work with videos, including failures:
+\begin{itemize}
+\item ETH Robotic Systems Lab (Marco Hutter): \url{https://rsl.ethz.ch/} and its video channel
+\url{https://www.youtube.com/@leggedrobotics}.
+\item Deepak Pathak's group at CMU (RMA, depth parkour): \url{https://www.cs.cmu.edu/~dpathak/}.
+\end{itemize}
+
+\subsection{Staying current}
+Three of the papers this work builds on appeared in the two months before this draft. Follow new arXiv robotics papers
+(\url{https://arxiv.org/list/cs.RO/recent}) and the CoRL, RSS and ICRA proceedings.
 
 \section{Glossary of experiment names and terms}\label{app:glossary}
 \begin{description}\setlength\itemsep{2pt}
