@@ -1,0 +1,101 @@
+% Appendices: reading path, glossary, hyperparameters. Included from main.tex before the bibliography.
+\appendix
+
+\section{A reading path to expertise in this area}\label{app:path}
+Read in this order. Each stage assumes the previous ones. ``Skim'' means read the introduction, the method figure and the
+experiments; ``study'' means work through the equations. Times are rough, for a reader with a machine-learning background.
+
+\paragraph{Stage 1: reinforcement learning foundations (1--2 weeks).}
+\begin{enumerate}
+\item Sutton \& Barto \citep{suttonbarto}, chapters 3, 6, 12, 13 (study). Take away: MDPs, values, TD, $\lambda$-returns, actor-critic.
+\item Schulman et al., GAE \citep{gae} (study) and PPO \citep{ppo} (study). Take away: how deep on-policy RL is actually done; PPO is
+the baseline every locomotion paper compares against.
+\item TRPO \citep{trpo}, sections 1--4 (skim). Take away: why limiting policy change per update stabilises learning.
+\end{enumerate}
+
+\paragraph{Stage 2: gradients through dynamics (1 week).}
+\begin{enumerate}
+\item Mohamed et al.\ \citep{mcgrad}, sections on score-function vs pathwise estimators (study).
+\item Suh et al.\ \citep{suh} (study). Take away: first-order gradients through contact can be worse than zeroth-order ones; when and why.
+\item SHAC \citep{shac} (study) and PODS \citep{pods} (study). Take away: short horizons plus a critic; gradients as regression targets.
+\end{enumerate}
+
+\paragraph{Stage 3: model-based RL and world models (1--2 weeks).}
+\begin{enumerate}
+\item Moerland et al.\ \citep{mbrlsurvey} (skim the taxonomy). Dyna \citep{dyna} (short; study).
+\item MBPO \citep{mbpo} (study). Take away: compounding error and model exploitation, and why short branched rollouts help.
+\item Dreamer \citep{dreamer} (study), DreamerV3 \citep{dreamerv3} (skim the robustness tricks). Take away: our agent's skeleton.
+\end{enumerate}
+
+\paragraph{Stage 4: self-supervised representations and JEPA (1 week).}
+\begin{enumerate}
+\item BYOL \citep{byol} and VICReg \citep{vicreg} (study). Take away: the two non-contrastive ways to avoid collapse; we use both.
+\item LeCun \citep{lecun2022} (JEPA sections), I-JEPA \citep{ijepa}, V-JEPA~2 \citep{vjepa2} (study I-JEPA, skim the others).
+\item TD-MPC2 \citep{tdmpc2} (skim). Take away: a reconstruction-free latent model used for control by planning, the main alternative
+to our gradient-based policy learning.
+\end{enumerate}
+
+\paragraph{Stage 5: legged locomotion (1--2 weeks).}
+\begin{enumerate}
+\item Rudin et al.\ \citep{rudin} (study; the most practical single paper). MuJoCo \citep{mujoco} and MuJoCo Playground
+\citep{playground} (skim; the simulator we use).
+\item Lee et al.\ \citep{lee2020}, RMA \citep{rma}, DAgger \citep{dagger} (study). Take away: privileged teachers and deployable students.
+\item Miki et al.\ \citep{miki} (skim). Agarwal et al.\ \citep{agarwal}, Zhuang et al.\ \citep{parkour}, Cheng et al.\
+\citep{extremeparkour} (study one, skim two). Take away: how perception enters locomotion policies.
+\end{enumerate}
+
+\paragraph{Stage 6: the frontier this paper sits on (1 week).}
+\begin{enumerate}
+\item TGI \citep{tgi}, SuperMimic \citep{supermimic}, Super Visual Mimic \citep{svm} (study all three, including ablations).
+\item Plasticity: Lyle et al.\ \citep{lyle}, Dohare et al.\ \citep{dohare}, Nikishin et al.\ \citep{primacy}, Qiao et al.\
+\citep{mindmodel} (skim). Muon \citep{muon} (skim).
+\item This paper, then the code: \texttt{jpw/agent.py} (world model, imagination, PODS, anchor), \texttt{jpw/goal\_task.py} (reward),
+\texttt{jpw/student.py} and \texttt{jpw/student\_imag.py} (deployable students), \texttt{tools/collapse\_check.py} and
+\texttt{tools/student\_imag\_check.py} (the two diagnostics).
+\end{enumerate}
+
+\paragraph{What ``expert'' means here.} After this path you should be able to: derive both policy-gradient estimators and say which
+failure each has on contact-rich tasks; explain why a JEPA needs an anti-collapse mechanism and pick one; predict where an imagined
+rollout will be wrong (compounding error, exploitation, input drift) and design a measurement for it; and explain why every
+deployable locomotion policy in the literature passes through a privileged teacher.
+
+\section{Glossary of experiment names and terms}\label{app:glossary}
+\begin{description}\setlength\itemsep{2pt}
+\item[Control (latent control)] JEPA agent whose actor and critic read the latent $z$ plus goal features and heightmap.
+\item[L1, L2] Diagnostic arms whose policy reads the \emph{exact} simulator state (not allowed for real results): L1 with a
+decoder-only latent, L2 with the JEPA latent. They bound what a perfect state readout would give.
+\item[D1] Policy reads the latent and the decoded state together.
+\item[D2] Policy reads only the decoded state $\mathrm{dec}(\mathrm{enc}(o))$ (real) or $\mathrm{dec}(\hat z)$ (imagined).
+\item[Suffixes] T: tile prior over-sampling hard tiles. H: finer policy-only heightmap. F: absolute foot height removed from the
+decoder loss. I: INTACT-style intent head. R: learned continue and risk head (fall-aware imagination). M: Muon optimiser. W: AdamW
+weight decay. A: anchor (trust region) of weight 1.0; A01: weight 0.1. S7: seed 7 (each table states the seed). 12k: 12,000 iterations (default 6,000).
+\item[D2A01] The best agent: D2 with anchor 0.1, 12k iterations, seed 8. Its final checkpoint is the teacher of the deployable students.
+\item[mimic] Our reimplementation of a physical-state world model with the same actor update (SuperMimic-style).
+\item[Held-out] Evaluation on terrain seeds 1 and 2: same tile families, unseen layouts. Mean of both, 1,024 episodes each.
+\item[best / final checkpoint] best: highest in-run evaluation on training terrain; final: end of training.
+\item[Anchor, anchor\_dist] The trust-region penalty toward a slow EMA copy of the actor, and the logged mean distance to it.
+\item[Imagined/real reward ratio] Mean imagined reward per step divided by the mean real reward per step for the same policy; $>1$
+means the model is optimistic (exploitable).
+\item[PODS] Policy update that regresses the actor onto actions moved along the normalised return gradient \citep{pods}.
+\item[DAgger student] Deployable policy trained to imitate the teacher on states the student visits \citep{dagger}.
+\item[P3--P6] Deployable-policy milestones: blind and noisy-heightmap bounds (P3), depth student by DAgger (P4), depth student
+trained through imagination (P5), PPO teacher distilled into the same depth student (P6, the deployable bar).
+\end{description}
+
+\section{Hyperparameters}\label{app:hparams}
+\begin{table}[h]\centering\small
+\begin{tabular}{llr}\toprule
+Part & Quantity & Value \\\midrule
+Environment & robots in parallel / control rate / episode & 2,048 / 50\,Hz / 400 steps \\
+ & PD gains $k_p$, $k_d$; action scale & 35, 0.5; 0.5 \\
+World model & latent size; MLP width $\times$ depth & 256; 512 $\times$ 3 \\
+ & open-loop training horizon $K$; EMA target rate & 8; 0.995 \\
+ & VICReg variance / covariance weights & 1.0 / 0.04 \\
+ & learning rate; batch (windows); gradient clip & $3\cdot10^{-4}$; 512; 1.0 \\
+Actor-critic & width $\times$ depth; imagined starts per update & 512 $\times$ 3; 1,024 \\
+ & horizon $H$; $\gamma$; $\lambda$ & 32; 0.99; 0.95 \\
+ & critic target EMA; actor / critic learning rate & 0.98; $3\cdot10^{-4}$ \\
+ & PODS step $\eta$; regression steps; gradient clip & 0.05; 4; 3$\times$ batch median \\
+ & anchor weight; anchor EMA rate; anchor start & 0.1; 0.9999; iteration 3,000 \\
+Loop & env steps per robot per iteration; model / actor-critic updates & 2; 8 / 8 \\
+\bottomrule\end{tabular}\end{table}

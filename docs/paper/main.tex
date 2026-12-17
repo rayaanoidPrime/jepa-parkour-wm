@@ -52,6 +52,12 @@ Our contributions are:
   \item A set of negative results (optimizers, auxiliary heads, perception add-ons) with the same protocol.
 \end{itemize}
 
+\paragraph{How to read this paper.} Section~\ref{sec:primer} builds every concept from scratch, ending each part with what to read
+next; Appendix~\ref{app:path} is an ordered reading path and Appendix~\ref{app:glossary} defines our experiment names. Readers who
+know model-based RL can go straight to Section~\ref{sec:setup}.
+
+\input{background}
+
 \section{Related work}
 \paragraph{Policy learning through learned models.} Dreamer \citep{dreamerv3} backpropagates value estimates through a latent
 model with stochastic latents and reconstruction. Terrain-Grounded Imagination (TGI) \citep{tgi} and SuperMimic \citep{supermimic}
@@ -65,12 +71,18 @@ our diagnostic (Section~\ref{sec:collapse}) finds that in our setting the world 
 \paragraph{Vision-based parkour.} Privileged-teacher/depth-student distillation is the standard recipe
 \citep{agarwal,parkour,extremeparkour}; SVM trains the student through the world model in a single stage.
 
-\section{Setup}
+\section{Setup}\label{sec:setup}
 \paragraph{Task.} \texttt{Go1Tiles} is a MuJoCo MJX \citep{playground} heightfield of $11\times10$ tiles of 8\,m (5\,cm cells): stairs
 down/up, boxes, rough ground, slopes down/up, flat, stepping stones, climb up/down and gaps, at 10 difficulty levels scaled to the
 Go1. An episode spawns the robot on a tile with a random heading and a goal 2.5--3.5\,m away; it lasts 400 steps (8\,s at 50\,Hz)
 and terminates on excessive tilt, belly contact, falling or leaving the tile. Success means ending within 0.5\,m of the goal.
-The reward is a goal-reaching reward without alive bonus and with a termination penalty.
+The reward (\texttt{jpw/goal\_task.py}) is a weighted sum, per second of simulated time, of: task terms (closeness to the goal in the
+last 4\,s, heading match in the last 2\,s, moving towards the goal at 0.3--2\,m/s while far, standing still and square when near,
+facing the goal while far); event penalties (spinning, belly close to the terrain, foot slip while in contact); smoothness
+penalties (body roll rate, joint velocity and torque, action change, power, lateral velocity, approaching joint, velocity and torque
+limits); and a termination penalty. There is no bonus for staying alive, so the agent cannot score by standing still. Every term is a
+smooth function of the physical state, the integrated pose and the terrain, so the same code computes it from the simulator and,
+differentiably, from the decoded imagined state.
 \paragraph{Evaluation.} Each evaluation plays 1,024 episodes, uniform over tiles, with the deterministic policy, one full episode
 per environment. \emph{Held-out} uses terrain seeds 1 and 2 (same tile families, new random layouts); we report the mean of both.
 A 1,024-episode evaluation has a standard error of about 1--1.5 points; seed-to-seed spread is larger (Section~\ref{sec:limits}).
@@ -80,7 +92,7 @@ A 1,024-episode evaluation has a standard error of about 1--1.5 points; seed-to-
 \paragraph{Baselines.} PPO \citep{ppo} with a success-based terrain curriculum, 4,500 iterations (221M environment steps), and
 \emph{mimic}, a physical-state world model with the same actor update as ours (SuperMimic-style \citep{supermimic}).
 
-\section{Method}
+\section{Method}\label{sec:method}
 \paragraph{World model.} An encoder maps observation and heightmap to a 256-d layer-normalised latent $z_t$ (MLP plus a heightmap CNN).
 A residual predictor $z_{t+1}=z_t+f(z_t,a_t,h_t)$ (3$\times$512 MLP) is conditioned on terrain features $h_t$, the heightmap at the
 robot pose. It is trained on 8-step open-loop rollouts to match an EMA target encoder (rate 0.995), with VICReg variance and
@@ -102,7 +114,7 @@ $[\mathrm{dec}(\hat z_t),\ldots]$ in imagination, so its input has fixed physica
 \paragraph{Actor trust region.} After iteration 3,000 we add $c\,\lVert\pi(s)-\bar\pi(s)\rVert^2$ to the actor loss, where $\bar\pi$
 is an EMA copy of the actor (rate 0.9999) and $c\in\{1.0, 0.1\}$.
 
-\section{Results}
+\section{Results}\label{sec:results}
 \subsection{Main result}
 \begin{table}[h]\centering
 \caption{Held-out success (mean of terrain seeds 1 and 2, 1,024 episodes each). Single seeds. ``best'' is the checkpoint with the
@@ -236,6 +248,8 @@ Plan and milestones: \texttt{docs/PLAN\_DEPLOY.md}.
 A JEPA latent world model with a physical-state decoder supports first-order policy learning for quadruped terrain locomotion at a
 level close to PPO, provided the policy reads the decoded state rather than the latent and the actor is kept from drifting late in
 training. Making these results robust across seeds and removing the privileged inputs are the next steps.
+
+\input{appendix}
 
 \bibliographystyle{plainnat}
 \bibliography{refs}
