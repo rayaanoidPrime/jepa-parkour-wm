@@ -72,6 +72,11 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
   P5 with horizon 8 (`--set horizon=8`), then grounding the imagined camera pose; co-training the world model is lower priority.
   **P5 horizon 8 done 2026-12-17** (job 87589): .713 best / .688 final held-out, no better than horizon 32. Diagnostic on its final
   checkpoint (job 87621): still no exploitation (student imagined -.115 vs real .001 per step); real reward fell from .016 to .001.
+  Research 2026-12-18 (PLAN_DEPLOY 4b): P5 bootstraps from the frozen teacher critic, the world model is frozen on teacher data,
+  and the student has no depth memory. **R1 (recurrent student) running 2026-12-18:** `--set rnn=256` (GRU over the input
+  features, sequence buffer, truncated BPTT, 8-step burn-in), DAgger with both teachers: mahamathi jobs 88192 (D2A01,
+  `student_dagger_depth_rnn256_seed0`) and 88193 (PPO, `..._rnn256_ppoteacher_seed0`; queued). AMD was full (8/8 GPUs), so the
+  recurrent noisy-heightmap companion run was not started.
 - **Explainer:** `docs/paper/explainer.html` (diagrams + equations of the whole method; also a private claude.ai artifact).
 
 ## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
