@@ -165,7 +165,7 @@ tracks the terrain under the robot"); our weakest student tiles are exactly stai
 Ranked remedies:
 | # | Remedy | Evidence | Cost |
 |---|---|---|---|
-| R1 | Recurrent depth student (GRU over CNN features, DAgger with truncated BPTT), optional belief-decoder loss for the heights under the body | strong (Zhuang 2023, Agarwal 2022, NVM, Miki 2022) | code + 1 DAgger run per teacher  **built** (`--set rnn=256`, no belief decoder yet); running 2026-12-18 |
+| R1 | Recurrent depth student (GRU over CNN features, DAgger with truncated BPTT), optional belief-decoder loss for the heights under the body | strong (Zhuang 2023, Agarwal 2022, NVM, Miki 2022) | code + 1 DAgger run per teacher  **done 2026-12-18:** PPO teacher .823 -> **.864**, D2A01 teacher .750 -> .764 (RESULTS 3) |
 | R2 | PPO fine-tuning of the DAgger student in the simulator, Parkour-in-the-Wild style: critic warm-up with frozen actor, asymmetric privileged critic, low std, action noise during DAgger | strong (Rudin 2025; Xing 2024) | code + 1 run; loses the imagination argument |
 | R3 | Keep P5 but fix it: student-side critic warmed up first, world model refitted on student rollouts, RL term small and late (imitation-dominant), latent alignment as in SVM | moderate, indirect (SVM, Scaffolder, DreamMimic) | larger code change |
 | R4 | Adaptive per-state teacher weighting instead of the fixed 0.1 (ADVISOR, TGRL); more imitable teacher (Student-Informed Teacher, A2D) | moderate, no locomotion numbers | medium |

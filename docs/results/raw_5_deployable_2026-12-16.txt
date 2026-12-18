@@ -132,3 +132,21 @@ reference: student action spread over states (rms) 0.413; real reward per step 0
 B. closed loop over 32 steps: reward per step (alive-masked), imagined vs real
 student  real 0.001  imagined -0.115  ratio -147.47  real survival 0.848  imagined continue 0.912
 teacher  real 0.024  imagined 0.054  ratio 2.23  real survival 0.885  imagined continue 0.943
+
+=== R1 recurrent depth students (2026-12-18, mahamathi A6000, commit d4d39ab, --set rnn=256; logs/ckpts on HF rayaanoidpr/jpw-runs)
+--- student_dagger_depth_rnn256_seed0 (teacher D2A01 ckpt_final), job 88192
+in-run EVAL every 250 it: .018 .293 .375 .713 .695 .736 .738 .787 .752 .760 .764 .771
+held-out ckpt_best (it 1999): seed1 .7627 seed2 .7656
+  s1 TYPES stairs_down=0.84 stairs_up=0.62 boxes=0.85 rough=0.79 slope_down=0.98 slope_up=0.98 flat=1.00 stones=0.00 climb_up=0.66 climb_down=0.87 gap=0.76
+  s2 TYPES stairs_down=0.86 stairs_up=0.63 boxes=0.79 rough=0.77 slope_down=0.98 slope_up=0.98 flat=1.00 stones=0.01 climb_up=0.68 climb_down=0.91 gap=0.77
+held-out ckpt_final: seed1 .7578 seed2 .7666
+  s1 TYPES stairs_down=0.71 stairs_up=0.67 boxes=0.85 rough=0.76 slope_down=0.97 slope_up=0.99 flat=1.00 stones=0.00 climb_up=0.69 climb_down=0.88 gap=0.79
+  s2 TYPES stairs_down=0.80 stairs_up=0.61 boxes=0.79 rough=0.79 slope_down=0.96 slope_up=1.00 flat=1.00 stones=0.01 climb_up=0.74 climb_down=0.92 gap=0.77
+--- student_dagger_depth_rnn256_ppoteacher_seed0 (teacher PPO ckpt_final), job 88193
+in-run EVAL every 250 it: .225 .676 .660 .848 .855 .863 .863 .865 .869 .869 .867 .861
+held-out ckpt_best (it 2249): seed1 .8613 seed2 .8662
+  s1 TYPES stairs_down=0.97 stairs_up=0.99 boxes=0.97 rough=0.96 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.04 climb_up=0.77 climb_down=0.99 gap=0.77
+  s2 TYPES stairs_down=0.97 stairs_up=0.99 boxes=0.98 rough=0.96 slope_down=1.00 slope_up=0.99 flat=1.00 stones=0.05 climb_up=0.79 climb_down=1.00 gap=0.79
+held-out ckpt_final: seed1 .8477 seed2 .8623
+  s1 TYPES stairs_down=0.98 stairs_up=0.97 boxes=0.93 rough=0.93 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.01 climb_up=0.69 climb_down=1.00 gap=0.80
+  s2 TYPES stairs_down=0.98 stairs_up=0.95 boxes=0.95 rough=0.99 slope_down=1.00 slope_up=1.00 flat=1.00 stones=0.01 climb_up=0.73 climb_down=1.00 gap=0.87

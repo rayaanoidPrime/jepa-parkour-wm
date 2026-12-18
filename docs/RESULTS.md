@@ -181,6 +181,8 @@ velocity, no command), goal features from a drifting odometry estimate, and terr
 | **P6: noisy depth image, PPO teacher** (.897) | .271 .623 .775 .801 .820 .820 .822 .826 .824 .830 **.834** .830 | .816 / .829 (**.823**) | .818 / .818 (.818) |
 | **P5: depth student through imagination** (from the rerun above; frozen D2A01 world model, critic, teacher) | .727 .725 **.756** .682 .750 .721 .754 .703 (every 250 of 2000 it) | .711 / .711 (.711) | .691 / .699 (.695) |
 | **P5, horizon 8** (`student_imag_depth_h8_seed0`, mahamathi job 87589, same start and settings except `horizon=8`) | .736 .721 .711 .744 .740 .740 .732 .680 | .709 / .718 (**.713**) | .691 / .685 (.688) |
+| **R1: recurrent depth student (GRU 256), D2A01 teacher** (`student_dagger_depth_rnn256_seed0`, job 88192, `--set rnn=256`) | .018 .293 .375 .713 .695 .736 .738 **.787** .752 .760 .764 .771 | .763 / .766 (**.764**) | .758 / .767 (.762) |
+| **R1: recurrent depth student (GRU 256), PPO teacher** (`..._rnn256_ppoteacher_seed0`, job 88193) | .225 .676 .660 .848 .855 .863 .863 .865 **.869** .869 .867 .861 | .861 / .866 (**.864**) | .848 / .862 (.855) |
 
 Per tile, held-out final, mean of the two seeds (teacher D2A01 for reference):
 
@@ -200,6 +202,12 @@ stones .01. The PPO teacher is far easier to imitate from the student's inputs: 
 with D2A01, and the PPO-teacher student reaches .82 by iteration 1250. Its only weak tile is gap (PPO itself .87), where the
 D2A01-teacher students do well (.71-.79): the two teachers' students fail on opposite tiles.
 **The deployable bar is .82 (P6); the D2A01-teacher depth student is ~7 points under it.**
+**R1, depth memory (2026-12-18): a GRU raises the PPO-teacher depth student from .823 to .864 held-out (best checkpoint; final
+.855), 3.3 points under its privileged teacher (.897); the D2A01-teacher student gains only 1.4 (.750 -> .764), still 12 under its
+teacher.** Per tile, held-out best, mean of seeds (PPO teacher, GRU vs P6 MLP): stairs_up .99 vs .97, climb_up .78 vs .75, gap
+**.78 vs .33**, rough .96, boxes .98, stones .05. Memory fixes the PPO student's one weak tile (gap: the gap is under the body when
+the robot must step over it). D2A01 teacher, GRU vs MLP: stairs_up .63 vs .58, climb_up .67 vs .69. So the D2A01 student's gap
+is the teacher's actions being hard to imitate from the student's inputs, not missing memory. One seed each.
 **P5 (first configuration) does not help: .711 held-out at its best checkpoint vs .750 for the DAgger student it started from.**
 Its in-run evals wander between .68 and .76 with no trend, while the imagined reward per step rises from .04 to .15-.29 and real
 success under the same noise stays flat (.42-.46): the student is likely exploiting the frozen world model / teacher critic on

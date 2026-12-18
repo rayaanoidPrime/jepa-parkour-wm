@@ -77,6 +77,8 @@ Never commit a token; never `pkill -f` or `rm -rf`; stop only processes you star
   features, sequence buffer, truncated BPTT, 8-step burn-in), DAgger with both teachers: mahamathi jobs 88192 (D2A01,
   `student_dagger_depth_rnn256_seed0`) and 88193 (PPO, `..._rnn256_ppoteacher_seed0`; queued). AMD was full (8/8 GPUs), so the
   recurrent noisy-heightmap companion run was not started.
+  **R1 done:** PPO teacher + GRU **.864** held-out (best; final .855) vs .823 without memory, gap tile .33 -> .78; D2A01 teacher
+  + GRU .764 vs .750. New deployable bar: .864. Both on HF. No jobs running.
 - **Explainer:** `docs/paper/explainer.html` (diagrams + equations of the whole method; also a private claude.ai artifact).
 
 ## 6. Machines (traps in `docs/archive/status_log_2026-12-16.md` section 4, setup in `tools/sb_setup.md`)
