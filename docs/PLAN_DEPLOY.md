@@ -148,6 +148,30 @@ Depth as SVM (section 2). Proprio: Playground's existing sensor noise on the 48-
 Order: P0, P1, P2 (no GPU) can run in parallel; then P3 -> P4 -> P6 -> P5; P7 alongside when a slot is free.
 Win condition for the deployable phase (proposal): P5 held-out success >= the deployable PPO baseline (P6) on two seeds.
 
+## 4b. Why P5 fails, and what the literature does instead (web research 2026-12-18)
+No published method fine-tunes an already-distilled depth student through a *frozen* world model with a *frozen teacher critic*.
+Every method that trains a perceptive / partially observed policy in imagination refits the world model on the policy's own data and
+trains a critic for the policy being trained (Super Visual Mimic arXiv 2612.23596; TGI 2611.41771; Scaffolder 2405.14853; DreamMimic
+2608.22278). Our symptom is reported almost verbatim by Rudin et al., Parkour in the Wild (2505.11164): after distilling a depth student,
+"Done naively, the performance of the policy steadily degrades once the RL loss is applied"; fixed by a critic warm-up with the policy
+frozen, action noise during distillation, a low initial std and conservative hyper-parameters; payoff +10 points, matching the experts.
+
+Our likely causes, in order: (1) the student's lambda-return bootstraps with the *teacher's* critic, which values states as if the
+teacher acts next; (2) the frozen world model is inaccurate on the student's states (imagined reward -.115 vs real .001); (3) the
+student has **no depth memory** (one delayed frame + 10 proprio steps), which the literature ties to losing stairs and climbs
+(Robot Parkour Learning: MLP student 0% vs GRU 86% on climb; NVM: +8 points on stairs from memory; Agarwal 2022: the GRU "implicitly
+tracks the terrain under the robot"); our weakest student tiles are exactly stairs_up and climb_up.
+
+Ranked remedies:
+| # | Remedy | Evidence | Cost |
+|---|---|---|---|
+| R1 | Recurrent depth student (GRU over CNN features, DAgger with truncated BPTT), optional belief-decoder loss for the heights under the body | strong (Zhuang 2023, Agarwal 2022, NVM, Miki 2022) | code + 1 DAgger run per teacher |
+| R2 | PPO fine-tuning of the DAgger student in the simulator, Parkour-in-the-Wild style: critic warm-up with frozen actor, asymmetric privileged critic, low std, action noise during DAgger | strong (Rudin 2025; Xing 2024) | code + 1 run; loses the imagination argument |
+| R3 | Keep P5 but fix it: student-side critic warmed up first, world model refitted on student rollouts, RL term small and late (imitation-dominant), latent alignment as in SVM | moderate, indirect (SVM, Scaffolder, DreamMimic) | larger code change |
+| R4 | Adaptive per-state teacher weighting instead of the fixed 0.1 (ADVISOR, TGRL); more imitable teacher (Student-Informed Teacher, A2D) | moderate, no locomotion numbers | medium |
+| R5 | World model as a memory/perception module for a PPO student (WMP 2409.16784) | moderate, one paper | medium |
+Sources and quotes: this conversation's research notes; key ones are cited above by arXiv id.
+
 ## 5. Risks and open questions
 - **Rendering cost:** measured, small (section 3.7). The integration cost (mujoco version, jit boundaries) is the real risk now.
 - **Odometry:** a goal 3 m away needs position estimates good to ~0.3 m at the end; our success radius is 0.5 m. Leg odometry on stairs
