@@ -83,3 +83,29 @@ def test_depth_noise_clips_and_drops():
     out = depth_noise(d, jax.random.PRNGKey(0), 3.0, hole_p=0.1)
     assert out.shape == d.shape and float(out.max()) <= 3.0
     assert 0 < float((out == 0).mean()) < 0.5
+
+
+def test_recurrent_student_net_and_reset():
+    from jpw.student import act, init_hidden, init_params
+    cfg = StudentCfg(terrain="hmap", hidden=64, depth=2, rnn=32)
+    net = StudentNet(cfg, 12)
+    p = init_params(net, cfg, jax.random.PRNGKey(0), HM)
+    inp = (jax.random.normal(jax.random.PRNGKey(1), (3, cfg.hist, PROP_DIM)), jnp.ones((3, 5)), jnp.ones((3, *HM)))
+    h0 = init_hidden(cfg, 3)
+    h1, a1 = act(net, cfg, p, h0, jnp.ones(3, bool), inp)
+    assert h1.shape == (3, 32) and a1.shape == (3, 12) and bool(jnp.all(jnp.abs(a1) < 1))
+    h2, a2 = act(net, cfg, p, h1, jnp.zeros(3, bool), inp)       # memory: same input, different hidden -> new action
+    assert float(jnp.abs(a2 - a1).max()) > 1e-6
+    h3, a3 = act(net, cfg, p, h2, jnp.ones(3, bool), inp)         # a new episode resets the memory
+    np.testing.assert_allclose(a3, a1, atol=1e-6)
+    np.testing.assert_allclose(h3, h1, atol=1e-6)
+
+
+def test_feedforward_act_matches_apply():
+    from jpw.student import act, init_hidden, init_params
+    cfg = StudentCfg(terrain="none", hidden=64, depth=2)
+    net = StudentNet(cfg, 12)
+    p = init_params(net, cfg, jax.random.PRNGKey(0), (1, 1))
+    inp = (jnp.ones((2, cfg.hist, PROP_DIM)), jnp.ones((2, 5)), jnp.zeros((2, 1, 1)))
+    _, a = act(net, cfg, p, init_hidden(cfg, 2), jnp.zeros(2, bool), inp)
+    np.testing.assert_allclose(a, net.apply(p, *inp))

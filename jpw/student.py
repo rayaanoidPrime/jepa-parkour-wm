@@ -63,6 +63,12 @@ class StudentCfg:
     # network
     hidden: int = 512
     depth: int = 3
+    # recurrent memory (PLAN_DEPLOY 4b, R1): GRU width; 0 = the feed-forward student. With rnn > 0 the replay buffer
+    # keeps time-ordered per-env trajectories and the student is trained on windows of seq_len steps by truncated
+    # BPTT; the first `burn` steps of a window only warm up the hidden state (no loss), hidden starts at zero.
+    rnn: int = 0
+    seq_len: int = 32
+    burn: int = 8
     # DAgger
     lr: float = 3e-4
     batch: int = 4096
@@ -82,13 +88,21 @@ class StudentCfg:
 
 # ---------------------------------------------------------------------------------------------------------- network
 class StudentNet(nn.Module):
-    """[proprio history, goal features, terrain] -> action mean in (-1, 1)."""
+    """[proprio history, goal features, terrain] -> action mean in (-1, 1).
+
+    Feed-forward (cfg.rnn == 0): apply(params, prop, goal, terr) -> action.
+    Recurrent (cfg.rnn > 0):     apply(params, h, prop, goal, terr) -> (h', action); a GRU over the input features,
+    whose output joins the features in the MLP trunk. Use `act` below to handle both and the episode resets."""
     cfg: StudentCfg
     act_dim: int = 12
 
     @nn.compact
-    def __call__(self, prop, goal, terr):
+    def __call__(self, *args):
         c = self.cfg
+        if c.rnn > 0:
+            h, prop, goal, terr = args
+        else:
+            prop, goal, terr = args
         x = [nn.elu(nn.Dense(256)(prop.reshape(*prop.shape[:-2], -1))), goal]
         if c.terrain == "depth":
             t = terr[..., None] / c.max_range
@@ -98,10 +112,31 @@ class StudentNet(nn.Module):
             x.append(nn.elu(nn.Dense(128)(t.reshape(*t.shape[:-3], -1))))
         elif c.terrain == "hmap":
             x.append(nn.elu(nn.Dense(128)(terr.reshape(*terr.shape[:-2], -1))))
-        h = jnp.concatenate(x, -1)
+        f = jnp.concatenate(x, -1)
+        if c.rnn > 0:
+            h, o = nn.GRUCell(features=c.rnn)(h, f)
+            f = jnp.concatenate([o, f], -1)
         for _ in range(c.depth):
-            h = nn.elu(nn.LayerNorm()(nn.Dense(c.hidden)(h)))
-        return jnp.tanh(nn.Dense(self.act_dim)(h))
+            f = nn.elu(nn.LayerNorm()(nn.Dense(c.hidden)(f)))
+        a = jnp.tanh(nn.Dense(self.act_dim)(f))
+        return (h, a) if c.rnn > 0 else a
+
+
+def init_hidden(scfg, n):
+    return jnp.zeros((n, max(scfg.rnn, 1)))
+
+
+def init_params(net, scfg, key, tshape):
+    args = (jnp.zeros((1, scfg.hist, PROP_DIM)), jnp.zeros((1, gt.GOAL_FEAT_DIM)), jnp.zeros((1, *tshape)))
+    return net.init(key, *((init_hidden(scfg, 1),) if scfg.rnn > 0 else ()), *args)
+
+
+def act(net, scfg, params, h, first, inp):
+    """One student step for both kinds of net: h [N, rnn] is zeroed where `first` (a new episode) -> (h', action)."""
+    if scfg.rnn > 0:
+        h = jnp.where(first[:, None], 0.0, h)
+        return net.apply(params, h, *inp)
+    return h, net.apply(params, *inp)
 
 
 # ---------------------------------------------------------------------------------------------------- observations
@@ -209,16 +244,16 @@ def evaluate_student(scfg, net, params, tcfg, episodes, terrain_seed=0, seed=0, 
     reset = jax.jit(env.reset)
 
     @jax.jit
-    def step(params, es, ps, first, alive, key):
+    def step(params, es, ps, h, first, alive, key):
         key, k = jax.random.split(key)
         ps, inp = sens.observe(ps, es, first, k)
-        a = net.apply(params, *inp)
+        h, a = act(net, scfg, params, h, first, inp)
         nxt = env.step(es, a)
         done = (nxt.done > 0) & alive
         ok = done & (nxt.info["truncation"] > 0) & (nxt.info["goal_dist"] < 0.5)
         cn = jnp.zeros(grid.num_cells).at[nxt.info["ended_cell"]].add(done.astype(jnp.float32))
         cs = jnp.zeros(grid.num_cells).at[nxt.info["ended_cell"]].add(ok.astype(jnp.float32))
-        return nxt, ps, nxt.done > 0, alive & ~done, key, jnp.sum(done), jnp.sum(ok), cn, cs
+        return nxt, ps, h, nxt.done > 0, alive & ~done, key, jnp.sum(done), jnp.sum(ok), cn, cs
 
     key = jax.random.PRNGKey(seed)
     tot_n = tot_s = 0.0
@@ -230,9 +265,10 @@ def evaluate_student(scfg, net, params, tcfg, episodes, terrain_seed=0, seed=0, 
         es = reset(jnp.concatenate([keys, cells[:, None]], -1))
         es = es.replace(info={**es.info, "cur_w": jnp.broadcast_to(w, (n, grid.num_cells))})
         ps = sens.init(n, get_hmap(es.obs).shape[1:])
+        h = init_hidden(scfg, n)
         first, alive = jnp.ones(n, bool), jnp.ones(n, bool)
         for _ in range(cfg.env.episode_length + 1):
-            es, ps, first, alive, key, dn, ds, cn, cs = step(params, es, ps, first, alive, key)
+            es, ps, h, first, alive, key, dn, ds, cn, cs = step(params, es, ps, h, first, alive, key)
             tot_n += float(dn); tot_s += float(ds); cell_n += np.asarray(cn); cell_s += np.asarray(cs)
             if not bool(alive.any()):
                 break
@@ -258,69 +294,99 @@ def train(scfg: StudentCfg, teacher_path: str, run_dir: str, log=print):
     hshape = get_hmap(es.obs).shape[1:]
     ps = sens.init(n, hshape)
     tshape = sens.terr_shape(hshape)
-    params = net.init(k_net, jnp.zeros((1, scfg.hist, PROP_DIM)), jnp.zeros((1, gt.GOAL_FEAT_DIM)),
-                      jnp.zeros((1, *tshape)))
+    params = init_params(net, scfg, k_net, tshape)
+    rec = scfg.rnn > 0
     tx = optax.chain(optax.clip_by_global_norm(1.0), optax.adam(scfg.lr))
     opt = tx.init(params)
-    cap = scfg.buffer
     store = jnp.float16                       # depth frames dominate the buffer; half precision is enough
-    buf = {"hist": jnp.zeros((cap, scfg.hist, PROP_DIM), store), "goal": jnp.zeros((cap, gt.GOAL_FEAT_DIM)),
-           "terr": jnp.zeros((cap, *tshape), store), "act": jnp.zeros((cap, spec.act_dim))}
+    # feed-forward: a flat ring of i.i.d. samples [cap, ...]; recurrent: a time-major ring [T, n, ...] of per-env
+    # trajectories (same number of samples), from which windows of seq_len consecutive steps are drawn
+    lead = (max(scfg.buffer // n, scfg.seq_len + scfg.collect_steps), n) if rec else (scfg.buffer,)
+    cap = lead[0]
+    buf = {"hist": jnp.zeros((*lead, scfg.hist, PROP_DIM), store), "goal": jnp.zeros((*lead, gt.GOAL_FEAT_DIM)),
+           "terr": jnp.zeros((*lead, *tshape), store), "act": jnp.zeros((*lead, spec.act_dim)),
+           "first": jnp.zeros(lead, bool)}
 
     @jax.jit
-    def collect(params, es, ps, first, key, beta, ep):
+    def collect(params, es, ps, h, first, key, beta, ep):
         def body(carry, _):
-            es, ps, first, key, ep = carry
+            es, ps, h, first, key, ep = carry
             key, k_o, k_m = jax.random.split(key, 3)
             ps, (hist, goal, terr) = sens.observe(ps, es, first, k_o)
             obs, hmap = get_obs(es.obs), get_hmap(es.obs)
             a_t = teacher_act(obs, hmap, es.info["aux"].astype(jnp.float32))
-            a_s = net.apply(params, hist, goal, terr)
+            h, a_s = act(net, scfg, params, h, first, (hist, goal, terr))
             use_t = jax.random.uniform(k_m, (n,)) < beta
             nxt = env.step(es, jnp.where(use_t[:, None], a_t, a_s))
             done = nxt.done > 0
             ok = done & (nxt.info["truncation"] > 0) & (nxt.info["goal_dist"] < 0.5)
             ep = ep + jnp.stack([jnp.sum(done), jnp.sum(ok)])
-            return (nxt, ps, done, key, ep), {"hist": hist.astype(store), "goal": goal, "terr": terr.astype(store),
-                                              "act": a_t}
+            return (nxt, ps, h, done, key, ep), {"hist": hist.astype(store), "goal": goal,
+                                                 "terr": terr.astype(store), "act": a_t, "first": first}
 
-        (es, ps, first, key, ep), out = jax.lax.scan(body, (es, ps, first, key, ep), None, length=scfg.collect_steps)
-        return es, ps, first, key, ep, jax.tree_util.tree_map(lambda x: x.reshape(-1, *x.shape[2:]), out)
+        (es, ps, h, first, key, ep), out = jax.lax.scan(body, (es, ps, h, first, key, ep), None,
+                                                        length=scfg.collect_steps)
+        if not rec:
+            out = jax.tree_util.tree_map(lambda x: x.reshape(-1, *x.shape[2:]), out)
+        return es, ps, h, first, key, ep, out
 
     @jax.jit
     def insert(buf, chunk, ptr):
-        m = chunk["act"].shape[0]
+        m = chunk["act"].shape[0]             # samples (flat) or time steps (recurrent)
         idx = (ptr + jnp.arange(m)) % cap
         return jax.tree_util.tree_map(lambda b, c: b.at[idx].set(c), buf, chunk)
 
     def loss_fn(params, b):
-        a = net.apply(params, b["hist"].astype(jnp.float32), b["goal"], b["terr"].astype(jnp.float32))
-        return jnp.mean(jnp.sum((a - b["act"]) ** 2, -1))
+        if not rec:
+            a = net.apply(params, b["hist"].astype(jnp.float32), b["goal"], b["terr"].astype(jnp.float32))
+            return jnp.mean(jnp.sum((a - b["act"]) ** 2, -1))
+
+        def step(h, x):                       # one time step of a [L, B] window
+            return act(net, scfg, params, h, x["first"],
+                       (x["hist"].astype(jnp.float32), x["goal"], x["terr"].astype(jnp.float32)))
+        _, a = jax.lax.scan(step, init_hidden(scfg, b["act"].shape[1]), b)
+        err = jnp.sum((a - b["act"]) ** 2, -1)                       # [L, B]
+        w = (jnp.arange(err.shape[0]) >= scfg.burn)[:, None]
+        return jnp.sum(err * w) / (jnp.sum(w) * err.shape[1])
+
+    def sample(buf, size, ptr, k):
+        if not rec:
+            idx = jax.random.randint(k, (scfg.batch,), 0, size)
+            return jax.tree_util.tree_map(lambda x: x[idx], buf)
+        L, B = scfg.seq_len, max(scfg.batch // (scfg.seq_len - scfg.burn), 1)
+        k1, k2 = jax.random.split(k)
+        start = ptr - size + jax.random.randint(k1, (B,), 0, size - L + 1)   # oldest valid step = ptr - size
+        t = (start[None, :] + jnp.arange(L)[:, None]) % cap                  # [L, B] consecutive steps
+        e = jax.random.randint(k2, (B,), 0, n)[None, :]
+        return jax.tree_util.tree_map(lambda x: x[t, e], buf)
 
     @jax.jit
-    def update(params, opt, buf, size, key):
+    def update(params, opt, buf, size, ptr, key):
         def body(carry, k):
             params, opt = carry
-            idx = jax.random.randint(k, (scfg.batch,), 0, size)
-            l, g = jax.value_and_grad(loss_fn)(params, jax.tree_util.tree_map(lambda x: x[idx], buf))
+            l, g = jax.value_and_grad(loss_fn)(params, sample(buf, size, ptr, k))
             u, opt = tx.update(g, opt, params)
             return (optax.apply_updates(params, u), opt), l
         (params, opt), ls = jax.lax.scan(body, (params, opt), jax.random.split(key, scfg.updates))
         return params, opt, ls.mean()
 
     first = jnp.ones(n, bool)
+    h = init_hidden(scfg, n)
     ep = jnp.zeros(2)
     ptr = size = 0
     best = -1.0
     t0 = time.time()
     for it in range(scfg.iters):
         beta = max(0.0, 1.0 - it / max(scfg.beta_iters, 1))
-        es, ps, first, key, ep, chunk = collect(params, es, ps, first, key, jnp.float32(beta), ep)
+        es, ps, h, first, key, ep, chunk = collect(params, es, ps, h, first, key, jnp.float32(beta), ep)
         buf = insert(buf, chunk, ptr)
         m = chunk["act"].shape[0]
         ptr, size = (ptr + m) % cap, min(size + m, cap)
         key, k = jax.random.split(key)
-        params, opt, l = update(params, opt, buf, size, k)
+        if rec and size < scfg.seq_len:       # not one full window collected yet
+            l = jnp.nan
+        else:
+            params, opt, l = update(params, opt, buf, size, ptr, k)
         if it % 25 == 0:
             e = np.asarray(ep)
             log(f"it={it} beta={beta:.3f} loss={float(l):.4f} train_success={e[1] / max(e[0], 1):.3f} "

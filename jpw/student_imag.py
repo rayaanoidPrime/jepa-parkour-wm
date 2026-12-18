@@ -165,6 +165,8 @@ class Imagination:
 
 def train(icfg: ImagCfg, init_path: str, run_dir: str, log=print):
     scfg, params, blob = load(init_path)
+    if scfg.rnn > 0:
+        raise NotImplementedError("student_imag supports only the feed-forward student (rnn=0) for now")
     teacher_path = blob["teacher"]
     tcfg, spec, agent, teacher_act = load_teacher(teacher_path)
     from jpw.eval import load_any

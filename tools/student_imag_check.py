@@ -38,6 +38,8 @@ def main(argv=None):
     a = p.parse_args(argv)
 
     scfg, params, blob = load(a.student)
+    if scfg.rnn > 0:
+        raise NotImplementedError("student_imag_check supports only the feed-forward student (rnn=0)")
     tcfg, spec, agent, teacher_act = load_teacher(blob["teacher"])
     from jpw.eval import load_any
     ts = load_any(blob["teacher"])[3]
